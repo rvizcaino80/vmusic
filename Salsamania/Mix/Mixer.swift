@@ -4,6 +4,8 @@ struct QueueEntry: Identifiable, Hashable {
     let id = UUID()
     var song: Song
     var ignoreMarks = false
+    /// La añadió la música continua, no el usuario.
+    var auto = false
 }
 
 enum AddMode { case prepend, append, random }
@@ -42,7 +44,12 @@ enum QueueOps {
 /// Cola de reproducción y lógica de automix entre los dos decks.
 @Observable
 final class Mixer {
-    private(set) var queue: [QueueEntry] = [] { didSet { persist() } }
+    private(set) var queue: [QueueEntry] = [] {
+        didSet {
+            persist()
+            onQueueChanged?()
+        }
+    }
     var selection: Set<UUID> = []
     /// Descripción de la última operación que se puede deshacer (nil si no hay).
     private(set) var undoLabel: String?
@@ -67,6 +74,7 @@ final class Mixer {
     @ObservationIgnored var onSpeedChanged: ((Song, Int) -> Void)?
     @ObservationIgnored var onNowPlayingChanged: (() -> Void)?
     @ObservationIgnored var onDeckLoaded: ((Deck) -> Void)?
+    @ObservationIgnored var onQueueChanged: (() -> Void)?
 
     var deckA: Deck { audio.deckA }
     var deckB: Deck { audio.deckB }
@@ -260,9 +268,9 @@ final class Mixer {
 
     // MARK: - Cola
 
-    func add(_ songs: [Song], mode: AddMode, ignoreMarks: Bool = false) {
+    func add(_ songs: [Song], mode: AddMode, ignoreMarks: Bool = false, auto: Bool = false) {
         guard !songs.isEmpty else { return }
-        let entries = songs.map { QueueEntry(song: $0, ignoreMarks: ignoreMarks) }
+        let entries = songs.map { QueueEntry(song: $0, ignoreMarks: ignoreMarks, auto: auto) }
         switch mode {
         case .prepend: queue.insert(contentsOf: entries, at: 0)
         case .append: queue.append(contentsOf: entries)

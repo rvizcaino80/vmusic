@@ -182,8 +182,17 @@ struct ModernMixBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        // Si la ventana es estrecha, «Mezclar ahora» y «Nueva sesión» se quedan solo con su icono.
+        ViewThatFits(in: .horizontal) {
+            bar(compact: false)
+            bar(compact: true)
+        }
+        .tint(theme.primary)
+    }
+
+    private func bar(compact: Bool) -> some View {
         let mixer = model.mixer
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             Button {
                 if mixer.isAnySounding { mixer.pause() } else { mixer.play() }
             } label: {
@@ -201,7 +210,7 @@ struct ModernMixBar: View {
             Button { mixer.mixNow() } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "arrow.left.arrow.right").font(.system(size: 13, weight: .semibold))
-                    Text("Mezclar ahora").font(.gl(.body).weight(.medium))
+                    if !compact { Text("Mezclar ahora").font(.gl(.body).weight(.medium)) }
                 }
                 .foregroundStyle(Ink.fg)
                 .padding(.horizontal, 16).frame(height: 40)
@@ -210,12 +219,13 @@ struct ModernMixBar: View {
             }
             .buttonStyle(ModernPressStyle())
             .disabled(!mixer.canNext)
-            .tip("Empieza ya el crossfade hacia la siguiente canción, con la duración configurada en Ajustes")
+            .tip("Mezclar ahora: empieza ya el crossfade hacia la siguiente canción, con la duración configurada")
+            .accessibilityLabel("Mezclar ahora")
 
             Button { model.newSession() } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
-                    Text("Nueva sesión").font(.gl(.body).weight(.medium))
+                    if !compact { Text("Nueva sesión").font(.gl(.body).weight(.medium)) }
                 }
                 .foregroundStyle(Ink.fg)
                 .padding(.horizontal, 16).frame(height: 40)
@@ -223,7 +233,8 @@ struct ModernMixBar: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(ModernPressStyle())
-            .tip("Vacía los decks y la cola y reinicia el resumen de la sesión (pide confirmación)")
+            .tip("Nueva sesión: vacía los decks y la cola y reinicia el resumen de la sesión (pide confirmación)")
+            .accessibilityLabel("Nueva sesión")
 
             Spacer(minLength: 0)
 
@@ -247,10 +258,15 @@ struct ModernMixBar: View {
                 .foregroundStyle(Ink.fg.opacity(0.85))
                 .fixedSize()
                 .tip("Al terminar la canción actual no arranca la siguiente")
+            Toggle("Música continua", isOn: Bindable(model.continuous).enabled)
+                .toggleStyle(CheckToggleStyle())
+                .foregroundStyle(Ink.fg.opacity(0.85))
+                .fixedSize()
+                .tip("Si la cola se vacía mientras suena música, se rellena sola según los pesos de Automatizaciones")
         }
-        .tint(theme.primary)
     }
 }
+
 
 /// Ajuste numérico compacto de la barra de mezcla: nombre, valor y botones de menos y más.
 private struct QuickStepper: View {

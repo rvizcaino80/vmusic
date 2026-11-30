@@ -80,6 +80,9 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Música continua: ajustes y tanda en curso.
+    let continuous = ContinuousPlay()
+    @ObservationIgnored private var refillScheduled = false
     /// Canciones que ya sonaron desde que se abrió la app, en orden (la más reciente al final).
     private(set) var sessionPlays: [SessionPlay] = []
     /// Momento en que empezó a sonar la primera canción de la sesión.
@@ -147,8 +150,14 @@ final class AppModel {
         }
         library.onError = { [weak self] error in self?.report(error) }
         settings.onChange = { [weak self] in self?.applySettings() }
-        mixer.onNowPlayingChanged = { [weak self] in self?.updateNowPlaying() }
+        mixer.onNowPlayingChanged = { [weak self] in
+            self?.updateNowPlaying()
+            self?.scheduleRefill()
+        }
+        mixer.onQueueChanged = { [weak self] in self?.scheduleRefill() }
+        continuous.onChange = { [weak self] in self?.scheduleRefill() }
         mixer.onDeckLoaded = { [weak self] deck in
+            self?.scheduleRefill()
             self?.resolveMissingCover(for: deck)
             if let song = deck.song, !AppModel.isTestRun { self?.analyzer.analyze(song) }
         }
@@ -421,6 +430,54 @@ final class AppModel {
         }
     }
 
+    // MARK: - Música continua
+
+    /// Revisa en la siguiente vuelta del hilo principal si hay que rellenar la cola. Se pide desde
+    /// varios avisos del mezclador (incluido el cambio de la propia cola), así que se agrupan.
+    private func scheduleRefill() {
+        guard continuous.enabled, !refillScheduled else { return }
+        refillScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.refillScheduled = false
+            self.refillQueue()
+        }
+    }
+
+    /// Con la música continua activa, añade una tanda a la cola cuando esta se vacía mientras suena música.
+    /// Sin nada sonando no actúa: así no rellena al abrir la app ni tras una nueva sesión.
+    private func refillQueue() {
+        guard continuous.enabled, mixer.queue.isEmpty, mixer.isAnySounding, !Self.isTestRun else { return }
+        let inDecks = Set(audio.decks.compactMap { $0.song?.id })
+        let eligible = library.songs.filter { !inDecks.contains($0.id) && !library.missingFiles.contains($0.id) }
+        var weights: [Int64: Int] = [:]
+        for tag in library.assignableTags { weights[tag.id] = continuous.weight(for: tag.id, excluded: settings.excludedTagIDs) }
+
+        // La primera tanda sigue con la etiqueta de lo que suena, si esa etiqueta tiene peso.
+        let current = mixer.soundingDeck?.song
+        let startTag = current?.tags.map(\.id).first { (weights[$0] ?? 0) > 0 }
+        let previous = mixer.upNextDeck?.song ?? current
+        var run = continuous.run
+
+        // Primero lo que no ha sonado en la sesión; si no alcanza, se permite repetir empezando por lo más antiguo.
+        let playedOrder = sessionPlays.map(\.songID)
+        let played = Set(playedOrder)
+        var picked = ContinuousMix.pick(count: ContinuousMix.batch, from: eligible.filter { !played.contains($0.id) }.shuffled(), weights: weights,
+                                        runLength: continuous.runLength, run: &run, startTag: startTag,
+                                        lastArtists: Set(previous?.artists.map(\.id) ?? []))
+        if picked.count < ContinuousMix.batch {
+            var position: [Int64: Int] = [:]
+            for (index, id) in playedOrder.enumerated() { position[id] = index }
+            let replay = eligible.filter { played.contains($0.id) }.sorted { (position[$0.id] ?? 0) < (position[$1.id] ?? 0) }
+            picked += ContinuousMix.pick(count: ContinuousMix.batch - picked.count, from: replay, weights: weights, runLength: continuous.runLength,
+                                         run: &run, startTag: startTag, lastArtists: Set((picked.last ?? previous)?.artists.map(\.id) ?? []),
+                                         preferLeastPlayed: false)
+        }
+        continuous.run = run
+        guard !picked.isEmpty else { return }
+        mixer.add(picked, mode: .append, auto: true)
+    }
+
     // MARK: - Historial
 
     private func recordHistory(_ song: Song) {
@@ -446,6 +503,7 @@ final class AppModel {
             guard let self else { return }
             self.audio.preview.stop()
             self.mixer.reset()
+            self.continuous.run = ContinuousMix.Run()
             self.sessionPlays = []
             self.sessionStart = nil
             if songs.isEmpty {

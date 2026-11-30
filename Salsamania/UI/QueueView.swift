@@ -41,6 +41,10 @@ struct QueueView: View {
                     .foregroundStyle(Ink.fg.opacity(0.85))
                     .tip("Al terminar la canción actual no arranca la siguiente")
             }
+            Toggle("Música continua", isOn: Bindable(model.continuous).enabled)
+                .toggleStyle(CheckToggleStyle())
+                .foregroundStyle(Ink.fg.opacity(0.85))
+                .tip("Si la cola se vacía mientras suena música, se rellena sola según los pesos de Automatizaciones")
             }
             Spacer()
             if !mixer.queue.isEmpty {
@@ -304,6 +308,9 @@ private struct QueueRow: View {
             }
             // Los avisos van en un hueco de ancho fijo en Moderno: así no mueven las columnas de una fila a otra.
             HStack(spacing: 6) {
+                if entry.auto {
+                    Image(systemName: "infinity").foregroundStyle(Ink.fg.opacity(0.45)).tip("Añadida por la música continua")
+                }
                 if entry.ignoreMarks {
                     Image(systemName: "scissors.badge.ellipsis").foregroundStyle(Ink.fg.opacity(0.5)).tip("Suena completa, sin marcas")
                 }
@@ -397,7 +404,7 @@ private struct QueueRow: View {
 private struct QueueColumns: View {
     static let time: CGFloat = 56
     /// Hueco para los avisos de la fila (sin marcas, pre-escucha, artista repetido).
-    static let icons: CGFloat = 44
+    static let icons: CGFloat = 60
 
     var body: some View {
         HStack(spacing: 10) {

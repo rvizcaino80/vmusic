@@ -192,6 +192,29 @@ final class MixLogicTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 
+    func testContinuousMixRunsAndWeights() {
+        let songs = (1...10).map { song(Int64($0), tag: 1, artist: Int64($0)) } + (11...20).map { song(Int64($0), tag: 2, artist: Int64($0)) }
+            + (21...25).map { song(Int64($0), tag: 3, artist: Int64($0)) }
+        var run = ContinuousMix.Run()
+        // La etiqueta 3 tiene peso 0: nunca sale. La primera tanda sigue con la etiqueta de lo que suena (2).
+        let picked = ContinuousMix.pick(count: 8, from: songs, weights: [1: 3, 2: 1, 3: 0], runLength: 3, run: &run, startTag: 2, random: { 0 })
+        XCTAssertEqual(picked.map { $0.tags[0].id }, [2, 2, 2, 1, 1, 1, 2, 2])
+        XCTAssertEqual(Set(picked.map(\.id)).count, 8)
+        // La tanda queda a medias y la siguiente llamada la continúa.
+        XCTAssertEqual(run, ContinuousMix.Run(tagID: 2, remaining: 1))
+        let rest = songs.filter { song in !picked.contains { $0.id == song.id } }
+        let more = ContinuousMix.pick(count: 2, from: rest, weights: [1: 3, 2: 1, 3: 0], runLength: 3, run: &run, random: { 0 })
+        XCTAssertEqual(more.map { $0.tags[0].id }, [2, 1])
+    }
+
+    func testContinuousMixStopsWithoutWeightedSongs() {
+        let songs = (1...4).map { song(Int64($0), tag: 3, artist: Int64($0)) }
+        var run = ContinuousMix.Run()
+        XCTAssertTrue(ContinuousMix.pick(count: 5, from: songs, weights: [1: 2, 3: 0], runLength: 4, run: &run).isEmpty)
+        // Con una sola etiqueta con peso, las tandas se repiten con ella hasta agotarla.
+        XCTAssertEqual(ContinuousMix.pick(count: 5, from: songs, weights: [3: 1], runLength: 2, run: &run).count, 4)
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.

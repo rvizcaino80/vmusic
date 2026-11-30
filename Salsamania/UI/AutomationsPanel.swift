@@ -4,15 +4,113 @@ import SwiftUI
 /// Cada una es un grupo; por ahora solo está Sets.
 struct AutomationsPanel: View {
     @Environment(AppModel.self) private var model
+    @State private var group = UserDefaults.standard.string(forKey: "automations.group") ?? "sets"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PanelHeader(title: "Automatizaciones")
-            Text("Sets").font(.gl(.headline))
-                .accessibilityAddTraits(.isHeader)
-            SetBuilderView(model: model)
+            PanelHeader(title: "Automatizaciones") {
+                ButtonGroup {
+                    Button { group = "sets" } label: { GroupLabel("Sets").fontWeight(group == "sets" ? .bold : .regular) }
+                    GroupDivider()
+                    Button { group = "continuous" } label: { GroupLabel("Música continua").fontWeight(group == "continuous" ? .bold : .regular) }
+                }
+            }
+            if group == "continuous" {
+                ContinuousView(model: model)
+            } else {
+                SetBuilderView(model: model)
+            }
         }
         .padding(20)
+        .onChange(of: group) { _, value in UserDefaults.standard.set(value, forKey: "automations.group") }
+    }
+}
+
+// MARK: - Música continua
+
+/// Ajustes de la música continua: activarla, tamaño de las tandas y peso de cada etiqueta.
+private struct ContinuousView: View {
+    let model: AppModel
+
+    private var continuous: ContinuousPlay { model.continuous }
+
+    var body: some View {
+        let counts = Dictionary(model.library.songs.flatMap { $0.tags.map { ($0.id, 1) } }, uniquingKeysWith: +)
+        let tags = model.library.assignableTags
+        let total = tags.reduce(0) { $0 + continuous.weight(for: $1.id, excluded: model.settings.excludedTagIDs) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Cuando la cola se vacía mientras suena música, la app añade \(ContinuousMix.batch) canciones para que no se acabe. Las elige por tandas de una misma etiqueta, sin repetir lo que ya sonó en la sesión.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Música continua", isOn: Bindable(continuous).enabled)
+                    .toggleStyle(CheckToggleStyle())
+                    .helpTip("También está en la barra de la ventana principal, junto a Autopausa. Con Autopausa activa, la música se detiene igual al terminar la canción.")
+                HStack(spacing: 10) {
+                    Text("Canciones por tanda")
+                    ButtonGroup {
+                        Button { continuous.runLength = max(1, continuous.runLength - 1) } label: { GroupLabel("−") }
+                            .disabled(continuous.runLength <= 1).accessibilityLabel("Una canción menos por tanda")
+                        GroupDivider()
+                        Text("\(continuous.runLength)").font(.gl(.body).weight(.medium)).monospacedDigit().foregroundStyle(Ink.gray(0.12)).frame(width: 40)
+                        GroupDivider()
+                        Button { continuous.runLength = min(10, continuous.runLength + 1) } label: { GroupLabel("+") }
+                            .disabled(continuous.runLength >= 10).accessibilityLabel("Una canción más por tanda")
+                    }
+                    HelpIcon(text: "Canciones seguidas de la misma etiqueta antes de sortear otra. Con 1, cada canción se sortea por separado.")
+                    Spacer()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.gray(0.925)))
+
+            HStack(spacing: 6) {
+                Text("Peso de cada etiqueta").font(.gl(.headline))
+                HelpIcon(text: "A más peso, más veces se sortea esa etiqueta para una tanda. Con 0 no suena nunca. Las etiquetas excluidas en Ajustes empiezan en 0, pero aquí manda el peso que les pongas.")
+                Spacer()
+            }
+            if tags.isEmpty {
+                Text("Todavía no hay etiquetas.").foregroundStyle(.secondary)
+            } else if total == 0 {
+                Text("Todas las etiquetas están en 0: la música continua no tiene de dónde elegir.").foregroundStyle(Ink.warning)
+            }
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(tags) { tag in
+                        row(tag, songs: counts[tag.id] ?? 0, total: total)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ tag: Tag, songs: Int, total: Int) -> some View {
+        let weight = continuous.weight(for: tag.id, excluded: model.settings.excludedTagIDs)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tag.name).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(weight == 0 ? 0.5 : 0.12))
+                Text(songs == 1 ? "1 canción" : "\(songs) canciones").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            // Proporción aproximada de tandas que le tocan a esta etiqueta.
+            Text(weight == 0 ? "No suena" : "\(Int((Double(weight) / Double(max(1, total)) * 100).rounded())) %")
+                .font(.gl(.callout)).monospacedDigit().foregroundStyle(Ink.gray(0.5))
+            ButtonGroup {
+                Button { continuous.setWeight(weight - 1, for: tag.id) } label: { GroupLabel("−") }
+                    .disabled(weight <= 0).accessibilityLabel("Menos peso para \(tag.name)")
+                GroupDivider()
+                Text("\(weight)").font(.gl(.body).weight(.medium)).monospacedDigit().foregroundStyle(Ink.gray(0.12)).frame(width: 40)
+                GroupDivider()
+                Button { continuous.setWeight(weight + 1, for: tag.id) } label: { GroupLabel("+") }
+                    .disabled(weight >= ContinuousPlay.maxWeight).accessibilityLabel("Más peso para \(tag.name)")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(shape.fill(Ink.gray(1)))
+        .overlay(shape.strokeBorder(Ink.gray(0.82), lineWidth: 1))
+        .accessibilityElement(children: .contain)
     }
 }
 
