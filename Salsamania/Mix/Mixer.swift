@@ -203,7 +203,8 @@ final class Mixer {
     }
 
     private func applyTempoSync(from outgoing: Deck, to incoming: Deck) {
-        guard shouldMatchTempo?() == true, let a = outgoing.song?.bpm, let b = incoming.song?.bpm else {
+        // Sin crossfade no hay tramo compartido: igualar el tempo no aporta nada.
+        guard shouldMatchTempo?() == true, outgoing.song?.noCrossfade != true, let a = outgoing.song?.bpm, let b = incoming.song?.bpm else {
             incoming.setTempoSync(1)
             return
         }
@@ -295,11 +296,11 @@ final class Mixer {
 
     /// Reproducir ahora: corta lo que suena, vacía los dos decks, deja la cola solo con estas canciones
     /// y arranca la primera en cuanto termina de cargarse.
-    func playNow(_ songs: [Song]) {
+    func playNow(_ songs: [Song], auto: Bool = false) {
         guard !songs.isEmpty else { return }
         rememberForUndo("Reproducir ahora")
         audio.decks.forEach { $0.clear() }
-        queue = songs.map { QueueEntry(song: $0) }
+        queue = songs.map { QueueEntry(song: $0, auto: auto) }
         selection = []
         autopause = false
         isFirstPlay = false

@@ -110,7 +110,7 @@ private struct SideUpNext: View {
                                     .background(deck.name == "B" ? theme.waveB : theme.waveA, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                                     .accessibilityLabel("Cargada en el deck \(deck.name)")
                             }
-                            UpNextStart(mixer: mixer, crossfade: model.settings.crossfaderTime)
+                            UpNextStart(mixer: mixer)
                         }
                         .padding(.top, 2)
                     }
@@ -127,13 +127,12 @@ private struct SideUpNext: View {
 /// Cuánto falta para que empiece la siguiente. Vista aparte: cambia con cada avance de la reproducción.
 private struct UpNextStart: View {
     let mixer: Mixer
-    let crossfade: Double
 
     private var text: String {
         if mixer.isCrossfading { return "Después de la mezcla" }
         guard let playing = mixer.soundingDeck else { return "Lista para empezar" }
         if mixer.autopause { return "En espera por la autopausa" }
-        return "Empieza en " + Song.format(seconds: max(0, playing.remaining - crossfade))
+        return "Empieza en " + Song.format(seconds: max(0, playing.remaining - playing.crossfadeLength))
     }
 
     var body: some View {

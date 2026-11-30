@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Automatizaciones: funciones que arman o deciden cosas por el usuario.
-/// Cada una es un grupo; por ahora solo está Sets.
+/// Tres grupos: Sets, Ambientes (pesos por etiqueta) y Música continua.
 struct AutomationsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var group = UserDefaults.standard.string(forKey: "automations.group") ?? "sets"
@@ -12,13 +12,15 @@ struct AutomationsPanel: View {
                 ButtonGroup {
                     Button { group = "sets" } label: { GroupLabel("Sets").fontWeight(group == "sets" ? .bold : .regular) }
                     GroupDivider()
+                    Button { group = "ambiences" } label: { GroupLabel("Ambientes").fontWeight(group == "ambiences" ? .bold : .regular) }
+                    GroupDivider()
                     Button { group = "continuous" } label: { GroupLabel("Música continua").fontWeight(group == "continuous" ? .bold : .regular) }
                 }
             }
-            if group == "continuous" {
-                ContinuousView(model: model)
-            } else {
-                SetBuilderView(model: model)
+            switch group {
+            case "ambiences": AmbiencesView(model: model)
+            case "continuous": ContinuousView(model: model, showAmbiences: { group = "ambiences" })
+            default: SetBuilderView(model: model)
             }
         }
         .padding(20)
@@ -28,64 +30,137 @@ struct AutomationsPanel: View {
 
 // MARK: - Música continua
 
-/// Ajustes de la música continua: activarla, tamaño de las tandas y peso de cada etiqueta.
+/// Activar la música continua, elegir el ambiente que usa y arrancar Automix.
 private struct ContinuousView: View {
     let model: AppModel
+    let showAmbiences: () -> Void
 
     private var continuous: ContinuousPlay { model.continuous }
 
     var body: some View {
-        let counts = Dictionary(model.library.songs.flatMap { $0.tags.map { ($0.id, 1) } }, uniquingKeysWith: +)
-        let tags = model.library.assignableTags
-        let total = tags.reduce(0) { $0 + continuous.weight(for: $1.id, excluded: model.settings.excludedTagIDs) }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Cuando la cola se vacía mientras suena música, la app añade \(ContinuousMix.batch) canciones para que no se acabe. Las elige por tandas de una misma etiqueta, sin repetir lo que ya sonó en la sesión.")
+            Text("Cuando la cola se vacía mientras suena música, la app añade \(ContinuousMix.batch) canciones para que no se acabe. Las elige por tandas de una misma etiqueta, según los pesos del ambiente activo, sin repetir lo que ya sonó en la sesión.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 Toggle("Música continua", isOn: Bindable(continuous).enabled)
                     .toggleStyle(CheckToggleStyle())
-                    .helpTip("También está en la barra de la ventana principal, junto a Autopausa. Con Autopausa activa, la música se detiene igual al terminar la canción.")
+                    .helpTip("También está en la ventana principal, junto a Autopausa. Con Autopausa activa, la música se detiene igual al terminar la canción.")
                 HStack(spacing: 10) {
-                    Text("Canciones por tanda")
-                    ButtonGroup {
-                        Button { continuous.runLength = max(1, continuous.runLength - 1) } label: { GroupLabel("−") }
-                            .disabled(continuous.runLength <= 1).accessibilityLabel("Una canción menos por tanda")
-                        GroupDivider()
-                        Text("\(continuous.runLength)").font(.gl(.body).weight(.medium)).monospacedDigit().foregroundStyle(Ink.gray(0.12)).frame(width: 40)
-                        GroupDivider()
-                        Button { continuous.runLength = min(10, continuous.runLength + 1) } label: { GroupLabel("+") }
-                            .disabled(continuous.runLength >= 10).accessibilityLabel("Una canción más por tanda")
-                    }
-                    HelpIcon(text: "Canciones seguidas de la misma etiqueta antes de sortear otra. Con 1, cada canción se sortea por separado.")
+                    Text("Ambiente")
+                    InputPicker(options: continuous.ambiences.map { ($0.id, $0.name) }, selection: Bindable(continuous).activeID)
+                    HelpIcon(text: "De este ambiente salen las canciones. Si lo cambias a mitad de sesión, las siguientes tandas ya salen del nuevo.")
                     Spacer()
                 }
+                Button("Editar ambientes", action: showAmbiences)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.gray(0.925)))
 
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Automix").font(.gl(.headline))
+                Text("Empieza una sesión nueva sin elegir nada: vacía los decks y la cola, activa la música continua con el ambiente «\(continuous.active.name)» y la pone a sonar. Pide confirmación.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Iniciar Automix") { model.automix(continuous.activeID) }
+                    .buttonStyle(PanelButtonStyle(primary: true))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - Ambientes
+
+/// Editor de ambientes: cada uno tiene nombre, tamaño de tanda y el peso de cada etiqueta.
+private struct AmbiencesView: View {
+    let model: AppModel
+    @State private var selected = ""
+
+    private var continuous: ContinuousPlay { model.continuous }
+    private var current: Ambience { continuous.ambiences.first { $0.id == selected } ?? continuous.active }
+
+    var body: some View {
+        let ambience = current
+        let counts = Dictionary(model.library.songs.flatMap { $0.tags.map { ($0.id, 1) } }, uniquingKeysWith: +)
+        let tags = model.library.assignableTags
+        let weights = model.weights(of: ambience)
+        let total = weights.values.reduce(0, +)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Un ambiente decide qué géneros suenan y en qué proporción. Lo usan la música continua y Automix.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            FlowLayout(spacing: 6) {
+                ForEach(continuous.ambiences) { item in pill(item, isSelected: item.id == ambience.id) }
+            }
+            HStack(spacing: 8) {
+                Button("Nuevo") { create(from: ambience, weights: weights) }
+                    .helpTip("Crea un ambiente copiando los pesos de «\(ambience.name)»")
+                Button("Renombrar") { rename(ambience) }
+                Button("Eliminar") { remove(ambience) }.disabled(continuous.ambiences.count < 2)
+                Spacer()
+                if ambience.id == continuous.activeID {
+                    Text("En uso").font(.gl(.callout).weight(.medium)).foregroundStyle(Ink.success)
+                } else {
+                    Button("Usar este") { continuous.activeID = ambience.id }
+                        .buttonStyle(PanelButtonStyle(primary: true))
+                }
+            }
+            HStack(spacing: 10) {
+                Text("Canciones por tanda")
+                ButtonGroup {
+                    Button { continuous.setRunLength(ambience.runLength - 1, in: ambience.id) } label: { GroupLabel("−") }
+                        .disabled(ambience.runLength <= 1).accessibilityLabel("Una canción menos por tanda")
+                    GroupDivider()
+                    Text("\(ambience.runLength)").font(.gl(.body).weight(.medium)).monospacedDigit().foregroundStyle(Ink.gray(0.12)).frame(width: 40)
+                    GroupDivider()
+                    Button { continuous.setRunLength(ambience.runLength + 1, in: ambience.id) } label: { GroupLabel("+") }
+                        .disabled(ambience.runLength >= 10).accessibilityLabel("Una canción más por tanda")
+                }
+                HelpIcon(text: "Canciones seguidas de la misma etiqueta antes de sortear otra. Con 1, cada canción se sortea por separado.")
+                Spacer()
+            }
             HStack(spacing: 6) {
                 Text("Peso de cada etiqueta").font(.gl(.headline))
-                HelpIcon(text: "A más peso, más veces se sortea esa etiqueta para una tanda. Con 0 no suena nunca. Las etiquetas excluidas en Ajustes empiezan en 0, pero aquí manda el peso que les pongas.")
+                HelpIcon(text: ambience.includesNewTags
+                         ? "A más peso, más veces se sortea esa etiqueta para una tanda. Con 0 no suena nunca. En este ambiente las etiquetas nuevas entran con 1, y con 0 las excluidas en Ajustes."
+                         : "A más peso, más veces se sortea esa etiqueta para una tanda. Con 0 no suena nunca. En este ambiente las etiquetas nuevas entran con 0.")
                 Spacer()
             }
             if tags.isEmpty {
                 Text("Todavía no hay etiquetas.").foregroundStyle(.secondary)
             } else if total == 0 {
-                Text("Todas las etiquetas están en 0: la música continua no tiene de dónde elegir.").foregroundStyle(Ink.warning)
+                Text("Todas las etiquetas están en 0: este ambiente no tiene de dónde elegir.").foregroundStyle(Ink.warning)
             }
             ScrollView {
                 VStack(spacing: 6) {
                     ForEach(tags) { tag in
-                        row(tag, songs: counts[tag.id] ?? 0, total: total)
+                        row(tag, weight: weights[tag.id] ?? 0, songs: counts[tag.id] ?? 0, total: total, ambience: ambience)
                     }
                 }
             }
         }
+        .onAppear { if selected.isEmpty { selected = continuous.activeID } }
     }
 
-    private func row(_ tag: Tag, songs: Int, total: Int) -> some View {
-        let weight = continuous.weight(for: tag.id, excluded: model.settings.excludedTagIDs)
+    private func pill(_ item: Ambience, isSelected: Bool) -> some View {
+        Button { selected = item.id } label: {
+            HStack(spacing: 6) {
+                if item.id == continuous.activeID { Circle().fill(isSelected ? Ink.onAccent : Ink.success).frame(width: 7, height: 7) }
+                Text(item.name).lineLimit(1)
+            }
+            .font(.gl(.callout).weight(.medium))
+            .foregroundStyle(isSelected ? Ink.onAccent : Ink.gray(0.2))
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(Capsule().fill(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.94))))
+            .overlay(Capsule().strokeBorder(isSelected ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Ink.gray(0.82)), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.name)
+        .accessibilityValue(item.id == continuous.activeID ? "En uso" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func row(_ tag: Tag, weight: Int, songs: Int, total: Int, ambience: Ambience) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
@@ -98,19 +173,41 @@ private struct ContinuousView: View {
             Text(weight == 0 ? "No suena" : "\(Int((Double(weight) / Double(max(1, total)) * 100).rounded())) %")
                 .font(.gl(.callout)).monospacedDigit().foregroundStyle(Ink.gray(0.5))
             ButtonGroup {
-                Button { continuous.setWeight(weight - 1, for: tag.id) } label: { GroupLabel("−") }
+                Button { continuous.setWeight(weight - 1, for: tag.id, in: ambience.id) } label: { GroupLabel("−") }
                     .disabled(weight <= 0).accessibilityLabel("Menos peso para \(tag.name)")
                 GroupDivider()
                 Text("\(weight)").font(.gl(.body).weight(.medium)).monospacedDigit().foregroundStyle(Ink.gray(0.12)).frame(width: 40)
                 GroupDivider()
-                Button { continuous.setWeight(weight + 1, for: tag.id) } label: { GroupLabel("+") }
-                    .disabled(weight >= ContinuousPlay.maxWeight).accessibilityLabel("Más peso para \(tag.name)")
+                Button { continuous.setWeight(weight + 1, for: tag.id, in: ambience.id) } label: { GroupLabel("+") }
+                    .disabled(weight >= Ambience.maxWeight).accessibilityLabel("Más peso para \(tag.name)")
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(shape.fill(Ink.gray(1)))
         .overlay(shape.strokeBorder(Ink.gray(0.82), lineWidth: 1))
         .accessibilityElement(children: .contain)
+    }
+
+    private func create(from ambience: Ambience, weights: [Int64: Int]) {
+        model.prompt(title: "Nuevo ambiente", message: "Empieza con los pesos de «\(ambience.name)»; después los ajustas.",
+                     placeholder: "Nombre", initial: "", confirm: "Crear") { name in
+            guard !name.trimmed.isEmpty else { return }
+            selected = continuous.duplicate(ambience.id, name: name, fixed: weights)
+        }
+    }
+
+    private func rename(_ ambience: Ambience) {
+        model.prompt(title: "Renombrar ambiente", placeholder: "Nombre", initial: ambience.name, confirm: "Renombrar") { name in
+            continuous.rename(ambience.id, to: name)
+        }
+    }
+
+    private func remove(_ ambience: Ambience) {
+        model.confirm(title: "¿Eliminar el ambiente «\(ambience.name)»?", message: "Se pierden sus pesos. No se puede deshacer.",
+                      confirm: "Eliminar", destructive: true) {
+            continuous.remove(ambience.id)
+            selected = continuous.activeID
+        }
     }
 }
 

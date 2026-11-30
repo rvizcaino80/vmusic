@@ -94,6 +94,7 @@ final class Database {
         if !columns.contains("coverZoom") { try db.execute("ALTER TABLE Songs ADD COLUMN coverZoom REAL NOT NULL DEFAULT 0") }
         if !columns.contains("bpm") { try db.execute("ALTER TABLE Songs ADD COLUMN bpm REAL") }
         if !columns.contains("musicalKey") { try db.execute("ALTER TABLE Songs ADD COLUMN musicalKey TEXT") }
+        if !columns.contains("noCrossfade") { try db.execute("ALTER TABLE Songs ADD COLUMN noCrossfade INTEGER NOT NULL DEFAULT 0") }
     }
 
     // MARK: - Carga
@@ -124,6 +125,7 @@ final class Database {
                 cantante: r.string("cantante")?.nilIfEmpty, compositor: r.string("compositor")?.nilIfEmpty,
                 note: r.string("note"), coverZoom: r.double("coverZoom") ?? 0,
                 bpm: r.double("bpm").flatMap { $0 > 0 ? $0 : nil }, musicalKey: r.string("musicalKey")?.nilIfEmpty,
+                noCrossfade: (r.int("noCrossfade") ?? 0) != 0,
                 artists: artistsBySong[id] ?? [], tags: tagsBySong[id] ?? [])
         }
     }
@@ -272,6 +274,10 @@ final class Database {
 
     func saveSpeed(id: Int64, speed: Int) throws {
         try db.execute("UPDATE Songs SET speed = ? WHERE id = ?", [speed, id])
+    }
+
+    func setNoCrossfade(id: Int64, value: Bool) throws {
+        try db.execute("UPDATE Songs SET noCrossfade = ? WHERE id = ?", [value ? 1 : 0, id])
     }
 
     func setCoverZoom(id: Int64, zoom: Double) throws {

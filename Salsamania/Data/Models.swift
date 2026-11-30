@@ -35,6 +35,8 @@ struct Song: Identifiable, Hashable {
     var bpm: Double?
     /// Tonalidad estimada en notación corta ("Am", "C"…).
     var musicalKey: String?
+    /// La canción suena hasta su final y la siguiente entra justo después, sin mezclarse con ella.
+    var noCrossfade = false
     var artists: [Artist] = []
     var tags: [Tag] = []
 

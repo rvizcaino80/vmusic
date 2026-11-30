@@ -371,6 +371,16 @@ final class Deck {
         }
     }
 
+    /// Duración del crossfade con que termina la canción cargada: la de Ajustes, o 0 si la canción
+    /// está marcada para terminar sin crossfade.
+    var crossfadeLength: Double { song?.noCrossfade == true ? 0 : settings.crossfaderTime }
+
+    /// Avance del crossfade de salida (0…1) mientras este deck se está apagando; nil si no está mezclando.
+    var fadeProgress: Double? {
+        guard status == .fading, fadeLength > 0 else { return nil }
+        return min(1, max(0, 1 - (fadeEndAt - position) / rate / fadeLength))
+    }
+
     // MARK: - Reloj
 
     /// Llamado ~30 veces por segundo. Aplica el crossfade y detecta el final.
@@ -387,13 +397,14 @@ final class Deck {
             }
             applyRate()
         }
-        let crossfade = settings.crossfaderTime
+        let crossfade = crossfadeLength
         let r = rate
 
         if status == .playing {
             let end = endMark
             var trigger = (end - position) / r <= crossfade
-            if !trigger, let fade = fadeStartSec, position >= min(fade, end - max(0.1, crossfade) * r) {
+            // Sin crossfade tampoco cuenta el punto de mezcla adelantado: la canción llega a su final.
+            if !trigger, song.noCrossfade != true, let fade = fadeStartSec, position >= min(fade, end - max(0.1, crossfade) * r) {
                 trigger = true
             }
             if trigger {

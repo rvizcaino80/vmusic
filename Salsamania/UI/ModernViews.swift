@@ -176,7 +176,7 @@ private struct ModernDeckTime: View {
     }
 }
 
-/// Barra entre los decks y la cola: reproducir o pausar, mezclar ahora y los ajustes rápidos.
+/// Barra entre los decks y la cola: reproducir o pausar, mezclar ahora, nueva sesión, Automix y los ajustes rápidos.
 struct ModernMixBar: View {
     let theme: ColorScheme11
     @Environment(AppModel.self) private var model
@@ -219,22 +219,57 @@ struct ModernMixBar: View {
             }
             .buttonStyle(ModernPressStyle())
             .disabled(!mixer.canNext)
+            // Durante la mezcla el botón se va llenando de izquierda a derecha.
+            .background(MixFill(mixer: mixer, color: theme.primary))
             .tip("Mezclar ahora: empieza ya el crossfade hacia la siguiente canción, con la duración configurada")
             .accessibilityLabel("Mezclar ahora")
 
-            Button { model.newSession() } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
-                    if !compact { Text("Nueva sesión").font(.gl(.body).weight(.medium)) }
+            // «Nueva sesión» y «Automix» comparten una sola pieza: las dos sirven para empezar.
+            HStack(spacing: 0) {
+                Button { model.newSession() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
+                        if !compact { Text("Nueva sesión").font(.gl(.body).weight(.medium)) }
+                    }
+                    .foregroundStyle(Ink.fg)
+                    .padding(.leading, 16).padding(.trailing, 13).frame(height: 40)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(Ink.fg)
-                .padding(.horizontal, 16).frame(height: 40)
-                .background(DarkButtonBackground(shape: Capsule()))
-                .contentShape(Capsule())
+                .buttonStyle(ModernPressStyle())
+                .tip("Nueva sesión: vacía los decks y la cola y reinicia el resumen de la sesión (pide confirmación)")
+                .accessibilityLabel("Nueva sesión")
+
+                Rectangle().fill(Ink.fg.opacity(0.14)).frame(width: 1, height: 20)
+
+                Menu {
+                    Section("Empezar con el ambiente") {
+                        ForEach(model.continuous.ambiences) { ambience in
+                            Button {
+                                model.automix(ambience.id)
+                            } label: {
+                                if ambience.id == model.continuous.activeID { Label(ambience.name, systemImage: "checkmark") } else { Text(ambience.name) }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Editar ambientes") {
+                        UserDefaults.standard.set("ambiences", forKey: "automations.group")
+                        model.panel = .automations
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "wand.and.stars").font(.system(size: 13, weight: .semibold))
+                        if !compact { Text("Automix").font(.gl(.body).weight(.medium)) }
+                    }
+                    .foregroundStyle(Ink.fg)
+                    .padding(.leading, 13).padding(.trailing, 16).frame(height: 40)
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .tip("Automix: empieza una sesión nueva con el ambiente que elijas, con la música sonando sola (pide confirmación)")
+                .accessibilityLabel("Automix")
             }
-            .buttonStyle(ModernPressStyle())
-            .tip("Nueva sesión: vacía los decks y la cola y reinicia el resumen de la sesión (pide confirmación)")
-            .accessibilityLabel("Nueva sesión")
+            .background(DarkButtonBackground(shape: Capsule()))
 
             Spacer(minLength: 0)
 
@@ -267,6 +302,22 @@ struct ModernMixBar: View {
     }
 }
 
+
+/// Relleno del botón «Mezclar ahora» mientras dura el crossfade. Vista aparte: cambia con cada avance.
+private struct MixFill: View {
+    let mixer: Mixer
+    let color: Color
+
+    var body: some View {
+        let progress = mixer.audio.decks.compactMap(\.fadeProgress).max()
+        GeometryReader { geo in
+            Rectangle().fill(color.opacity(0.45)).frame(width: geo.size.width * (progress ?? 0))
+        }
+        .clipShape(Capsule())
+        .opacity(progress == nil ? 0 : 1)
+        .accessibilityHidden(true)
+    }
+}
 
 /// Ajuste numérico compacto de la barra de mezcla: nombre, valor y botones de menos y más.
 private struct QuickStepper: View {

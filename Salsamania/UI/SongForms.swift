@@ -229,6 +229,7 @@ struct EditPanel: View {
     @State private var artists: [Int64?] = [nil]
     @State private var tags: Set<Int64> = []
     @State private var zoom = 0.0
+    @State private var noCrossfade = false
     @State private var coverURL = ""
     @State private var pendingCover: (data: Data, ext: String)?
     @State private var previewImage: NSImage?
@@ -270,6 +271,11 @@ struct EditPanel: View {
                         }
                     }
                     Section("Etiquetas") { TagPicker(selection: $tags, model: model) }
+                    Section("Mezcla") {
+                        Toggle("Terminar sin crossfade", isOn: $noCrossfade)
+                            .toggleStyle(CheckToggleStyle())
+                            .helpTip("La canción suena hasta su final y la siguiente entra justo después, sin mezclarse con ella. «Mezclar ahora» sigue usando el crossfade.")
+                    }
                     Section {
                         LabeledContent("Tempo y tonalidad") {
                             HStack(spacing: 6) {
@@ -323,6 +329,7 @@ struct EditPanel: View {
         artists = song.artists.isEmpty ? [nil] : song.artists.map { Optional($0.id) }
         tags = Set(song.tags.map(\.id)).subtracting([Tag.recentID])
         zoom = song.coverZoom
+        noCrossfade = song.noCrossfade
         previewImage = CoverStore.shared.image(ytid: song.ytid)
     }
 
@@ -365,6 +372,7 @@ struct EditPanel: View {
             try model.db.updateSong(id: song.id, name: name, cantante: cantante, compositor: compositor, note: note,
                                     artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags))
             try model.db.setCoverZoom(id: song.id, zoom: zoom)
+            try model.db.setNoCrossfade(id: song.id, value: noCrossfade)
             if let cover = pendingCover { CoverStore.shared.save(data: cover.data, ytid: song.ytid, ext: cover.ext) }
             model.songChanged(song.id)
             // Las etiquetas ID3 no se reescriben mientras la canción está cargada en un deck.
