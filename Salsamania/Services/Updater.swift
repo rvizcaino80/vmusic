@@ -1,7 +1,8 @@
 import Foundation
 import Sparkle
 
-/// Actualizaciones automáticas con Sparkle. La dirección del archivo de versiones y la clave
+/// Actualizaciones con Sparkle. Solo se buscan al abrir la app (si el usuario lo deja activado)
+/// o a mano; nunca durante la sesión, para que no aparezca una ventana en medio de un evento. La dirección del archivo de versiones y la clave
 /// pública van en Info.plist (SUFeedURL y SUPublicEDKey, definidos en project.yml).
 final class Updater: ObservableObject {
     static let shared = Updater()
@@ -21,6 +22,11 @@ final class Updater: ObservableObject {
         guard controller == nil, Updater.isConfigured, !AppModel.isTestRun else { return }
         let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
         self.controller = controller
+        // Sin búsquedas programadas de Sparkle: la única automática es la del arranque.
+        controller.updater.automaticallyChecksForUpdates = false
+        if checksOnLaunch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { controller.updater.checkForUpdatesInBackground() }
+        }
         observation = controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
             DispatchQueue.main.async { self?.canCheck = updater.canCheckForUpdates }
         }
@@ -28,10 +34,13 @@ final class Updater: ObservableObject {
 
     func checkForUpdates() { controller?.checkForUpdates(nil) }
 
-    var automaticallyChecks: Bool {
-        get { controller?.updater.automaticallyChecksForUpdates ?? false }
+    private static let launchKey = "updates.checkOnLaunch"
+
+    /// Buscar actualizaciones cada vez que se abre la app. Activado por defecto.
+    var checksOnLaunch: Bool {
+        get { UserDefaults.standard.object(forKey: Self.launchKey) as? Bool ?? true }
         set {
-            controller?.updater.automaticallyChecksForUpdates = newValue
+            UserDefaults.standard.set(newValue, forKey: Self.launchKey)
             objectWillChange.send()
         }
     }

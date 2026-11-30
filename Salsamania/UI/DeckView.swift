@@ -99,7 +99,7 @@ struct DeckView: View {
         }
         .frame(width: 34, height: 30)
         .background(DarkButtonBackground(shape: RoundedRectangle(cornerRadius: 7)))
-        .tip("Mantén pulsado para escuchar en los audífonos")
+        .tip("Mantén pulsado para escuchar en la salida secundaria")
         .accessibilityLabel("Pre-escucha del deck \(deck.name)")
     }
 

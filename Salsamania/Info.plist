@@ -37,12 +37,10 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<false/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/rvizcaino80/vmusic/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>Vk7ZERCs6loqxzO0oUK3eFh6B3/b5oXHAgJbzp4OYQs=</string>
-	<key>SUScheduledCheckInterval</key>
-	<integer>86400</integer>
 </dict>
 </plist>

@@ -339,7 +339,7 @@ struct PreviewCell: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Editar marcas de \(song.name)")
         }
-        .tip("Audífonos: mantén pulsado para escuchar (el punto donde pulses define desde dónde). Onda: editar marcas de inicio y fin.")
+        .tip("Pre-escucha: mantén pulsado para escuchar en la salida secundaria (el punto donde pulses define desde dónde). Onda: editar marcas de inicio y fin.")
     }
 }
 
@@ -378,7 +378,7 @@ struct FilterList: View {
                     InputField(placeholder: "Filtrar", text: $filter)
                     Picker("", selection: $mode) {
                         Text("Unión").tag(MatchMode.any)
-                        Text("Intersección").tag(MatchMode.all)
+                        Text("Inter").tag(MatchMode.all)
                     }
                     .pickerStyle(.segmented).fixedSize().labelsHidden()
                 }

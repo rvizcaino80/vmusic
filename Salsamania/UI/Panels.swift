@@ -248,8 +248,8 @@ struct SettingsPanel: View {
                         .helpTip("La canción que entra se acerca al tempo de la que sale (hasta un 8 %) y vuelve al suyo en 10 segundos")
                 }
                 Section("Salidas de audio") {
-                    LabeledContent("Dispositivo principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }
-                    LabeledContent("Dispositivo secundario (audífonos)") { InputPicker(options: deviceOptions, selection: $settings.previewDeviceUID) }
+                    LabeledContent("Salida principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }
+                    LabeledContent("Salida secundaria (pre-escucha)") { InputPicker(options: deviceOptions, selection: $settings.previewDeviceUID) }
                 }
                 Section("Biblioteca") {
                     LabeledContent("Agregados recientes") {
@@ -339,7 +339,8 @@ struct SettingsPanel: View {
                 Section("Actualizaciones") {
                     LabeledContent("Versión instalada") { Text(updater.version).foregroundStyle(.secondary) }
                     if Updater.isConfigured {
-                        Toggle("Buscar actualizaciones automáticamente", isOn: Binding(get: { updater.automaticallyChecks }, set: { updater.automaticallyChecks = $0 }))
+                        Toggle("Buscar actualizaciones al abrir la app", isOn: Binding(get: { updater.checksOnLaunch }, set: { updater.checksOnLaunch = $0 }))
+                            .helpTip("Solo se busca al abrir; nunca mientras la app está en uso. Si hay una versión nueva, se ofrece instalarla.")
                         Button("Buscar actualizaciones ahora") { updater.checkForUpdates() }.disabled(!updater.canCheck)
                     } else {
                         Text("Esta compilación no tiene configuradas las actualizaciones.").foregroundStyle(.secondary)

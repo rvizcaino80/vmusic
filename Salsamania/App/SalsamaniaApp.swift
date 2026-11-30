@@ -161,6 +161,11 @@ final class KeyboardMonitor {
                 model.audio.effects.trigger(index: index)
                 return nil
             }
+            // Barra espaciadora: pausa o reanuda, desde cualquier pantalla mientras no se esté escribiendo.
+            if event.keyCode == 49, flags.isDisjoint(with: [.command, .control, .option, .shift]) {
+                if !event.isARepeat { model.mixer.togglePlayPause() }
+                return nil
+            }
             guard let deck = model.mixer.activeDeck else { return event }
             // ⌘Z / ⌘⇧Z: velocidad −1 / +1. ⌘⌥⇧Z: restablecer.
             if event.keyCode == 6, flags.contains(.command), !flags.contains(.control) {

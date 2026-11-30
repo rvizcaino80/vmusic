@@ -154,7 +154,7 @@ struct ModernDeckView: View {
         }
         .frame(width: 40, height: 30)
         .background(DarkButtonBackground(shape: Capsule()))
-        .tip("Mantén pulsado para escuchar en los audífonos")
+        .tip("Mantén pulsado para escuchar en la salida secundaria")
         .accessibilityLabel("Pre-escucha del deck \(deck.name)")
     }
 }

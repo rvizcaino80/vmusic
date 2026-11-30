@@ -47,8 +47,8 @@ targets:
         # Actualizaciones automáticas (Sparkle)
         SUFeedURL: https://github.com/rvizcaino80/vmusic/releases/latest/download/appcast.xml
         SUPublicEDKey: "Vk7ZERCs6loqxzO0oUK3eFh6B3/b5oXHAgJbzp4OYQs="
-        SUEnableAutomaticChecks: true
-        SUScheduledCheckInterval: 86400
+        # La app busca actualizaciones por su cuenta al abrir (Updater.swift), no con el horario de Sparkle.
+        SUEnableAutomaticChecks: false
     settings:
       base:
         INFOPLIST_FILE: Salsamania/Info.plist
