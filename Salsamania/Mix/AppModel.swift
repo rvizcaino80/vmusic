@@ -498,7 +498,7 @@ final class AppModel {
         return picked
     }
 
-    /// Automix: tras confirmar, empieza una sesión nueva con el ambiente elegido. Corta lo que suene, vacía
+    /// Autosesión (en el código, «automix»): tras confirmar, empieza una sesión nueva con el ambiente elegido. Corta lo que suene, vacía
     /// decks y cola, reinicia el resumen de la sesión, enciende la música continua y pone a sonar la primera tanda.
     func automix(_ ambienceID: String) {
         guard let ambience = continuous.ambiences.first(where: { $0.id == ambienceID }) else { return }
@@ -511,9 +511,9 @@ final class AppModel {
             showToast("El ambiente «\(ambience.name)» no tiene canciones disponibles", error: true)
             return
         }
-        confirm(title: "¿Empezar Automix con «\(ambience.name)»?",
+        confirm(title: "¿Empezar Autosesión con «\(ambience.name)»?",
                 message: "Se corta la música, se vacían los dos decks y la cola, y el resumen de la sesión vuelve a cero. No se puede deshacer. Después la música empieza sola y la cola se va rellenando.",
-                confirm: "Empezar Automix", destructive: true) { [weak self] in
+                confirm: "Empezar Autosesión", destructive: true) { [weak self] in
             guard let self else { return }
             self.audio.preview.stop()
             self.mixer.reset()
@@ -528,7 +528,7 @@ final class AppModel {
                 return
             }
             self.mixer.playNow(songs, auto: true)
-            self.showToast("Automix: ambiente «\(ambience.name)»")
+            self.showToast("Autosesión: ambiente «\(ambience.name)»")
             self.panel = nil
         }
     }

@@ -60,7 +60,7 @@ struct ProblemsPanel: View {
                     .helpTip("Abre la edición en lote para poner las mismas etiquetas a todas estas canciones")
             }
         }
-        Text("Sin etiqueta quedan perdidas: no aparecen al filtrar la biblioteca por etiquetas y no las eligen las secuencias, Automix ni la música continua.")
+        Text("Sin etiqueta quedan perdidas: no aparecen al filtrar la biblioteca por etiquetas y no las eligen las secuencias, la Autosesión ni la música continua.")
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         VStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in

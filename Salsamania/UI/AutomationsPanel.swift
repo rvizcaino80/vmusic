@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Automatizaciones: funciones que arman o deciden cosas por el usuario.
-/// Dos grupos: Secuencias (antes «Sets») y Ambientes. La música continua y Automix se manejan desde la ventana principal.
+/// Dos grupos: Secuencias (antes «Sets») y Ambientes. La música continua y Autosesión se manejan desde la ventana principal.
 struct AutomationsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var group = UserDefaults.standard.string(forKey: "automations.group") ?? "sets"
@@ -28,7 +28,7 @@ struct AutomationsPanel: View {
 
 // MARK: - Ambientes
 
-/// Editor de ambientes: elegir uno (el elegido es el que usan la música continua y Automix), crear,
+/// Editor de ambientes: elegir uno (el elegido es el que usan la música continua y la Autosesión), crear,
 /// renombrar o eliminar, y definir las canciones por tanda de cada género.
 private struct ContinuousView: View {
     let model: AppModel
@@ -42,7 +42,7 @@ private struct ContinuousView: View {
         let weights = model.weights(of: ambience)
         let total = weights.values.reduce(0, +)
         VStack(alignment: .leading, spacing: 12) {
-            Text("Un ambiente decide qué géneros suenan y cuántas canciones seguidas de cada uno. Lo usan la música continua y Automix, que se activan desde la ventana principal.")
+            Text("Un ambiente decide qué géneros suenan y cuántas canciones seguidas de cada uno. Lo usan la música continua y la Autosesión, que se activan desde la ventana principal.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {

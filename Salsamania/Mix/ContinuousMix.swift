@@ -65,7 +65,7 @@ enum ContinuousMix {
     }
 }
 
-/// Ambiente: cuántas canciones seguidas le tocan a cada etiqueta en cada vuelta. Lo usan la música continua y Automix.
+/// Ambiente: cuántas canciones seguidas le tocan a cada etiqueta en cada vuelta. Lo usan la música continua y la Autosesión.
 struct Ambience: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
     var name: String

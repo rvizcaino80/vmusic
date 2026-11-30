@@ -177,7 +177,7 @@ private struct ModernDeckTime: View {
     }
 }
 
-/// Barra entre los decks y la cola: reproducir o pausar, mezclar ahora, nueva sesión, Automix y los ajustes rápidos.
+/// Barra entre los decks y la cola: reproducir o pausar, mezclar ahora, nueva sesión, Autosesión y los ajustes rápidos.
 struct ModernMixBar: View {
     let theme: ColorScheme11
     @Environment(AppModel.self) private var model
@@ -225,7 +225,7 @@ struct ModernMixBar: View {
             .tip("Mezclar ahora: empieza ya el crossfade hacia la siguiente canción, con la duración configurada")
             .accessibilityLabel("Mezclar ahora")
 
-            // «Nueva sesión» y «Automix» comparten una sola pieza: las dos sirven para empezar.
+            // «Nueva sesión» y «Autosesión» comparten una sola pieza: las dos sirven para empezar.
             HStack(spacing: 0) {
                 Button { model.newSession() } label: {
                     HStack(spacing: 7) {
@@ -260,15 +260,15 @@ struct ModernMixBar: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "wand.and.stars").font(.system(size: 13, weight: .semibold))
-                        if !compact { Text("Automix").font(.gl(.body).weight(.medium)) }
+                        if !compact { Text("Autosesión").font(.gl(.body).weight(.medium)) }
                     }
                     .foregroundStyle(Ink.fg)
                     .padding(.leading, 13).padding(.trailing, 16).frame(height: 40)
                     .contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .tip("Automix: empieza una sesión nueva con el ambiente que elijas, con la música sonando sola (pide confirmación)")
-                .accessibilityLabel("Automix")
+                .tip("Autosesión: empieza una sesión nueva con el ambiente que elijas, con la música sonando sola (pide confirmación)")
+                .accessibilityLabel("Autosesión")
             }
             .background(DarkButtonBackground(shape: Capsule()))
 

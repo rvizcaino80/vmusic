@@ -187,7 +187,7 @@ private struct SideSession: View {
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .tip(continuous.enabled ? "Ambiente de la música continua. Clic para cambiarlo."
-                                    : "La música continua está apagada: este ambiente se usará cuando la actives o lances Automix.")
+                                    : "La música continua está apagada: este ambiente se usará cuando la actives o lances una Autosesión.")
             .accessibilityLabel("Ambiente: \(continuous.active.name)")
         }
         .font(.gl(.callout))
