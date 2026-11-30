@@ -83,6 +83,14 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Nombre del evento o de la sesión («Cumple de Jane»). Vacío si no se le ha puesto.
+    /// Se conserva al cerrar la app y se borra al empezar una sesión nueva.
+    var sessionName: String = UserDefaults.standard.string(forKey: "session.name") ?? "" {
+        didSet { UserDefaults.standard.set(sessionName, forKey: "session.name") }
+    }
+    /// Estilo de los títulos (mayúscula inicial y nombres propios) y canciones que no lo siguen.
+    let titleStyle = TitleStyle()
+    @ObservationIgnored private var titleRefreshScheduled = false
     /// Escucha de resultados de búsqueda sin descargarlos (panel de importar lista).
     let streamPreview = StreamPreview()
     /// Lista que se está importando (nil si no hay ninguna abierta). Sigue viva con el panel cerrado.
@@ -164,6 +172,8 @@ final class AppModel {
             self?.scheduleRefill()
         }
         mixer.onQueueChanged = { [weak self] in self?.scheduleRefill() }
+        library.onReload = { [weak self] in self?.scheduleTitleRefresh() }
+        scheduleTitleRefresh()
         streamPreview.outputDeviceUID = { [settings] in settings.previewDeviceUID }
         streamPreview.onError = { [weak self] message in self?.showToast(message, error: true) }
         continuous.onChange = { [weak self] in self?.scheduleRefill() }
@@ -449,6 +459,50 @@ final class AppModel {
         panel = .library
     }
 
+    /// Pide el nombre del evento o de la sesión. Dejarlo vacío lo quita.
+    func renameSession() {
+        prompt(title: sessionName.isEmpty ? "Nombre del evento" : "Cambiar el nombre del evento",
+               message: "Por ejemplo, «Cumple de Jane». Se muestra en el panel junto a la cola. Déjalo vacío para quitarlo.",
+               placeholder: "Nombre del evento o de la sesión", initial: sessionName, confirm: "Guardar") { [weak self] text in
+            self?.sessionName = text.trimmed
+        }
+    }
+
+    // MARK: - Estilo de los títulos
+
+    /// La biblioteca puede recargarse varias veces seguidas (una tanda de descargas): se revisa una sola vez.
+    private func scheduleTitleRefresh() {
+        guard !titleRefreshScheduled else { return }
+        titleRefreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.titleRefreshScheduled = false
+            self.titleStyle.refresh(songs: self.library.songs)
+        }
+    }
+
+    /// Aplica el estilo a los títulos indicados (todos los pendientes si no se indica ninguno).
+    func fixTitles(_ ids: [Int64]? = nil) {
+        let chosen = titleStyle.issues.filter { ids?.contains($0.id) ?? true }
+        guard !chosen.isEmpty else { return }
+        do {
+            for issue in chosen { try db.renameSong(id: issue.id, name: issue.proposed) }
+        } catch {
+            report(error)
+        }
+        library.reload()
+        var renamed: [Song] = []
+        for issue in chosen {
+            guard let song = library.song(issue.id) else { continue }
+            mixer.songUpdated(song)
+            renamed.append(song)
+        }
+        showToast(renamed.count == 1 ? "Título corregido" : "\(renamed.count) títulos corregidos")
+        // Las etiquetas del archivo se reescriben después, una a una; no mientras la canción está en un deck.
+        let loaded = Set(audio.decks.compactMap { $0.song?.id })
+        Task { for song in renamed where !loaded.contains(song.id) { await Tools.writeID3(song) } }
+    }
+
     // MARK: - Música continua
 
     /// Revisa en la siguiente vuelta del hilo principal si hay que rellenar la cola. Se pide desde
@@ -528,6 +582,7 @@ final class AppModel {
             self.mixer.reset()
             self.sessionPlays = []
             self.sessionStart = nil
+            self.sessionName = ""
             self.continuous.activeID = ambienceID
             if !self.continuous.enabled { self.continuous.enabled = true }
             self.continuous.run = ContinuousMix.Run()
@@ -570,6 +625,7 @@ final class AppModel {
             self.continuous.run = ContinuousMix.Run()
             self.sessionPlays = []
             self.sessionStart = nil
+            self.sessionName = ""
             if songs.isEmpty {
                 self.showToast("Nueva sesión")
             } else {

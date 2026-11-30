@@ -77,7 +77,7 @@ struct Sidebar: View {
             item(.automations, "asset:IconRobot", "Automatizaciones")
             Spacer()
             // Solo aparece cuando hay algo que arreglar.
-            let problems = model.library.missingFiles.count + model.library.untagged.count
+            let problems = model.library.missingFiles.count + model.library.untagged.count + model.titleStyle.issues.count
             if problems > 0 {
                 item(.problems, "asset:IconWarning", "Solución de problemas", badge: problems, color: Color(hex: 0xfbbf24))
             }

@@ -73,7 +73,15 @@ final class DownloadManager {
         tasks.removeAll { $0.state == .queued }
     }
 
-    func clearDone() { tasks.removeAll { $0.state == .done } }
+    /// Quita de la lista solo las completadas. Las que esperan o se están descargando no se tocan.
+    func clearDone() {
+        tasks = tasks.filter { task in
+            if case .done = task.state { return false }
+            return true
+        }
+        // Por si alguna descarga en espera se hubiera quedado sin arrancar.
+        pump()
+    }
 
     /// Vuelve a poner en cola una descarga fallida.
     func retry(_ id: UUID) {

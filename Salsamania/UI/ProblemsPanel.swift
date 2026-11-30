@@ -1,7 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Solución de problemas: canciones cuyo archivo de audio no existe y canciones sin ninguna etiqueta.
+/// Solución de problemas: canciones cuyo archivo de audio no existe, canciones sin ninguna etiqueta
+/// y títulos que no siguen el estilo de mayúsculas.
 struct ProblemsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var links: [Int64: String] = [:]
@@ -14,15 +15,16 @@ struct ProblemsPanel: View {
     var body: some View {
         let songs = missing
         let untagged = model.library.untagged
+        let titles = model.titleStyle.issues
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Solución de problemas") {
                 Button("Comprobar de nuevo") { model.library.checkFiles() }
             }
-            if songs.isEmpty && untagged.isEmpty {
+            if songs.isEmpty && untagged.isEmpty && titles.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
                     Text("Todo está en orden").font(.gl(.title3).weight(.semibold))
-                    Text("Todas las canciones tienen su archivo de audio y al menos una etiqueta.").foregroundStyle(.secondary)
+                    Text("Todas las canciones tienen su archivo de audio, al menos una etiqueta y el título bien escrito.").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -37,6 +39,9 @@ struct ProblemsPanel: View {
                         }
                         if !untagged.isEmpty {
                             untaggedSection(untagged).padding(.top, songs.isEmpty ? 0 : 12)
+                        }
+                        if !titles.isEmpty {
+                            titlesSection(titles).padding(.top, songs.isEmpty && untagged.isEmpty ? 0 : 12)
                         }
                     }
                     .padding(.bottom, 8)
@@ -79,6 +84,88 @@ struct ProblemsPanel: View {
         }
         .background(shape.fill(Ink.gray(1)))
         .overlay(shape.strokeBorder(Ink.gray(0.80), lineWidth: 1))
+    }
+
+    // MARK: - Títulos
+
+    /// Palabras de un título que cambian con la corrección y las que se conservan por ser nombre propio.
+    private func words(_ issue: TitleStyle.Issue) -> (lowered: [String], kept: [String]) {
+        let before = issue.current.split(separator: " ").map(String.init), after = issue.proposed.split(separator: " ").map(String.init)
+        guard before.count == after.count else { return ([], []) }
+        var lowered: [String] = [], kept: [String] = []
+        for (index, word) in after.enumerated() where index > 0 {
+            let middle = String(TitleCase.core(word))
+            guard middle.contains(where: \.isLetter) else { continue }
+            if model.titleStyle.isProper(word) {
+                kept.append(middle)
+            } else if before[index] != word, middle == middle.lowercased() {
+                lowered.append(String(TitleCase.core(before[index])))
+            }
+        }
+        return (lowered, kept)
+    }
+
+    @ViewBuilder private func titlesSection(_ issues: [TitleStyle.Issue]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(alignment: .firstTextBaseline) {
+            Text(issues.count == 1 ? "1 título con las mayúsculas por corregir" : "\(issues.count) títulos con las mayúsculas por corregir")
+                .font(.gl(.title3).weight(.semibold))
+            Spacer()
+            Button("Corregir todos") {
+                model.confirm(title: "¿Corregir \(issues.count) títulos?", message: "Cada título queda como se ve en la lista. Revisa antes que los nombres propios estén marcados.",
+                              confirm: "Corregir todos") { model.fixTitles() }
+            }
+            .buttonStyle(PanelButtonStyle(primary: true))
+        }
+        Text("Los títulos llevan mayúscula solo al principio, salvo los nombres propios. Si una palabra es un nombre propio, márcala: la app lo recuerda para todos los títulos y para las próximas descargas. Los que ya tienes bien escritos le sirven de ejemplo.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        LazyVStack(spacing: 0) {
+            ForEach(Array(issues.enumerated()), id: \.element.id) { index, issue in
+                let parts = words(issue)
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(issue.proposed).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(0.12))
+                        Text("Ahora: \(issue.current)").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+                        if !parts.lowered.isEmpty || !parts.kept.isEmpty {
+                            FlowLayout(spacing: 6) {
+                                ForEach(parts.lowered, id: \.self) { word in
+                                    chip(word, proper: false) { model.titleStyle.setProper(word, true, songs: model.library.songs) }
+                                }
+                                ForEach(parts.kept, id: \.self) { word in
+                                    chip(word, proper: true) { model.titleStyle.setProper(word, false, songs: model.library.songs) }
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Corregir") { model.fixTitles([issue.id]) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                if index < issues.count - 1 { Rectangle().fill(Ink.gray(0.88)).frame(height: 1) }
+            }
+        }
+        .background(shape.fill(Ink.gray(1)))
+        .overlay(shape.strokeBorder(Ink.gray(0.80), lineWidth: 1))
+    }
+
+    /// Palabra que se puede marcar o desmarcar como nombre propio.
+    private func chip(_ word: String, proper: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: proper ? "checkmark" : "plus").font(.system(size: 9, weight: .bold))
+                Text(word).lineLimit(1)
+            }
+            .font(.gl(.callout).weight(.medium))
+            .foregroundStyle(proper ? Ink.onAccent : Ink.gray(0.25))
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(Capsule().fill(proper ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.94))))
+            .overlay(Capsule().strokeBorder(proper ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Ink.gray(0.82)), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .tip(proper ? "«\(word)» se trata como nombre propio. Clic para dejar de hacerlo." : "Marcar «\(word)» como nombre propio: conserva la mayúscula en todos los títulos")
+        .accessibilityLabel(proper ? "\(word), nombre propio" : "Marcar \(word) como nombre propio")
     }
 
     // MARK: - Sin archivo

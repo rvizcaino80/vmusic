@@ -268,6 +268,18 @@ final class ListImportSession {
 
     var pendingCount: Int { rows.filter { $0.status == .pending || $0.status == .searching }.count }
 
+    /// Canciones de la lista que siguen sin resolver: ni están en la biblioteca ni se pidieron descargar.
+    /// `requested` son los vídeos que ya están en la lista de descargas.
+    func unresolvedCount(requested: Set<String>) -> Int {
+        rows.filter { row in
+            switch row.status {
+            case .owned: return false
+            case .found(let candidate): return !requested.contains(candidate.id)
+            default: return true
+            }
+        }.count
+    }
+
     /// Una canción encontrada puede estar ya en la biblioteca con otro título: se reconoce por el vídeo.
     private func markOwnedByVideo() {
         guard let model else { return }

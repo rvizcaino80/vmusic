@@ -239,7 +239,7 @@ struct PlaylistDownloadPanel: View {
                 rows = result.entries.map { entry in
                     let exists = (try? model.db.songExists(ytid: entry.id)) == true
                     let artist = Metadata.splitArtists(entry.uploader).joined(separator: ", ")
-                    return Row(id: entry.id, selected: !exists, title: entry.title, artistText: artist, seconds: entry.seconds, exists: exists)
+                    return Row(id: entry.id, selected: !exists, title: model.titleStyle.format(entry.title), artistText: artist, seconds: entry.seconds, exists: exists)
                 }
             } catch {
                 failure = error.localizedDescription
@@ -287,7 +287,7 @@ struct PlaylistDownloadPanel: View {
                 }
             }
             guard !artistIDs.isEmpty else { continue }
-            model.downloads.start(DownloadRequest(videoID: row.id, title: Metadata.capitalizeFirst(row.title), cantante: nil, compositor: nil,
+            model.downloads.start(DownloadRequest(videoID: row.id, title: model.titleStyle.format(row.title), cantante: nil, compositor: nil,
                                                   note: nil, artistIDs: artistIDs, tagIDs: Array(tags), coverURL: nil, playlist: target))
             started += 1
         }

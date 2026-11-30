@@ -278,6 +278,31 @@ final class MixLogicTests: XCTestCase {
         XCTAssertNil(SpotifyList.parseEmbed(html: "<html></html>"))
     }
 
+    func testTitleStyleKeepsProperNounsAndAcronyms() {
+        let proper = ["kalalu": "Kalalú", "juan": "Juan", "gonzalez": "Gonzalez", "mccoy": "McCoy"]
+        XCTAssertEqual(TitleCase.format("Del Monte Para Allá", proper: proper), "Del monte para allá")
+        XCTAssertEqual(TitleCase.format("CALI PACHANGUERO", proper: proper), "Cali pachanguero")
+        XCTAssertEqual(TitleCase.format("madame kalalu", proper: proper), "Madame Kalalu")
+        XCTAssertEqual(TitleCase.format("El Hijo De Juan Gonzalez", proper: proper), "El hijo de Juan Gonzalez")
+        // Signos y paréntesis se conservan; las siglas también, salvo que todo el título venga en mayúsculas.
+        XCTAssertEqual(TitleCase.format("Que Será (Mi China)", proper: proper), "Que será (mi china)")
+        XCTAssertEqual(TitleCase.format("Fiesta Con DJ Mccoy", proper: proper), "Fiesta con DJ McCoy")
+        XCTAssertEqual(TitleCase.format("ABCD", proper: [:]), "ABCD")
+        XCTAssertEqual(TitleCase.format("INDESTRUCTIBLE", proper: [:]), "Indestructible")
+        XCTAssertEqual(TitleCase.format("Canta ABCD", proper: [:]), "Canta ABCD")
+        // Un título ya correcto no cambia.
+        XCTAssertEqual(TitleCase.format("El hijo de Juan Gonzalez", proper: proper), "El hijo de Juan Gonzalez")
+    }
+
+    func testTitleStyleLearnsFromGoodTitles() {
+        let learned = TitleCase.learn(from: ["Madame Kalalú se fue", "Todas Las Palabras Con Mayúscula", "Cali pachanguero", "La murga de Panamá"])
+        // Solo aprende de títulos donde otras palabras van en minúscula.
+        XCTAssertEqual(learned["kalalu"], "Kalalú")
+        XCTAssertEqual(learned["panama"], "Panamá")
+        XCTAssertNil(learned["palabras"])
+        XCTAssertNil(learned["pachanguero"])
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.

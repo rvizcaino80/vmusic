@@ -11,6 +11,7 @@ struct ModernSidePanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 SideClock()
+                SideEvent()
                 line
                 SideUpNext(theme: theme)
                 line
@@ -83,6 +84,34 @@ private struct SideClock: View {
 
 private extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+// MARK: - Evento
+
+/// Nombre del evento o de la sesión, bajo el reloj. Se cambia con un clic en el nombre o en el lápiz.
+private struct SideEvent: View {
+    @Environment(AppModel.self) private var model
+    @State private var hovering = false
+
+    var body: some View {
+        let name = model.sessionName
+        Button { model.renameSession() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(name.isEmpty ? "Nombrar el evento" : name)
+                    .font(.gl(size: name.isEmpty ? 15 : 20, weight: name.isEmpty ? .medium : .semibold))
+                    .foregroundStyle(name.isEmpty ? Ink.fg.opacity(0.45) : Ink.fg)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Image(systemName: "pencil").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Ink.fg.opacity(hovering || name.isEmpty ? 0.6 : 0.3))
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .tip(name.isEmpty ? "Ponle nombre al evento o a la sesión" : "Cambiar el nombre del evento")
+        .accessibilityLabel(name.isEmpty ? "Nombrar el evento" : "Evento: \(name). Cambiar el nombre")
+    }
 }
 
 // MARK: - A continuación

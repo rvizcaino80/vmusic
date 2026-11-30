@@ -23,12 +23,17 @@ struct DownloadsListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             summary(total: tasks.count, running: running.count, queued: queued.count, failed: failed.count, done: done.count)
+            // Una sola lista con encabezados intercalados y un identificador propio por fila: quitar un grupo
+            // entero (por ejemplo, las completadas) no puede afectar a cómo se dibujan los demás.
+            let items = entries([("Descargando", running), ("Con error", failed), ("En espera", queued), ("Completadas", done)])
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6, pinnedViews: [.sectionHeaders]) {
-                    section("Descargando", running)
-                    section("Con error", failed)
-                    section("En espera", queued)
-                    section("Completadas", done)
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(items) { item in
+                        switch item.kind {
+                        case .header(let title, let count): header(title, count)
+                        case .task(let task): row(task)
+                        }
+                    }
                 }
                 .padding(.bottom, 8)
             }
@@ -73,7 +78,11 @@ struct DownloadsListView: View {
                                       confirm: "Cancelar descargas", destructive: true) { manager.cancelQueued() }
                     }
                 }
-                if done > 0 { Button("Quitar las completadas") { manager.clearDone() }.helpTip("Solo las quita de esta lista; las canciones siguen en la biblioteca") }
+                // El número va en el botón: si no coincide con lo que se ve en la lista, se nota antes de pulsar.
+                if done > 0 {
+                    Button(done == 1 ? "Quitar la completada" : "Quitar las \(done) completadas") { manager.clearDone() }
+                        .helpTip("Solo las quita de esta lista; las canciones siguen en la biblioteca. Las que esperan o se están descargando no se tocan.")
+                }
                 Spacer()
             }
         }
@@ -93,20 +102,26 @@ struct DownloadsListView: View {
 
     // MARK: - Lista
 
-    @ViewBuilder private func section(_ title: String, _ tasks: [DownloadTask]) -> some View {
-        if !tasks.isEmpty {
-            Section {
-                ForEach(tasks) { task in row(task) }
-            } header: {
-                HStack {
-                    Text("\(title) · \(tasks.count)").font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.gray(0.45)).monospacedDigit()
-                    Spacer()
-                }
-                .padding(.vertical, 6)
-                .background(Ink.panelBackground)
-                .accessibilityAddTraits(.isHeader)
-            }
+    private struct Entry: Identifiable {
+        enum Kind {
+            case header(String, Int)
+            case task(DownloadTask)
         }
+
+        let id: String
+        let kind: Kind
+    }
+
+    private func entries(_ groups: [(String, [DownloadTask])]) -> [Entry] {
+        groups.filter { !$0.1.isEmpty }.flatMap { title, tasks in
+            [Entry(id: "grupo-\(title)", kind: .header(title, tasks.count))] + tasks.map { Entry(id: $0.id.uuidString, kind: .task($0)) }
+        }
+    }
+
+    private func header(_ title: String, _ count: Int) -> some View {
+        Text("\(title) · \(count)").font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.gray(0.45)).monospacedDigit()
+            .padding(.top, 8).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func row(_ task: DownloadTask) -> some View {

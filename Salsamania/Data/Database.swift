@@ -284,6 +284,10 @@ final class Database {
         try db.execute("UPDATE Songs SET speed = ? WHERE id = ?", [speed, id])
     }
 
+    func renameSong(id: Int64, name: String) throws {
+        try db.execute("UPDATE Songs SET name = ?, updatedAt = ? WHERE id = ?", [String(name.trimmed.prefix(255)), SQLDate.string(), id])
+    }
+
     func setNoCrossfade(id: Int64, value: Bool) throws {
         try db.execute("UPDATE Songs SET noCrossfade = ? WHERE id = ?", [value ? 1 : 0, id])
     }

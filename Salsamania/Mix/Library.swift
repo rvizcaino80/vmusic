@@ -19,6 +19,8 @@ final class Library {
     // Se guardan los deseleccionados: lo nuevo queda seleccionado por defecto.
     var deselectedArtists: Set<Int64> { didSet { changed() } }
     var deselectedTags: Set<Int64> { didSet { changed() } }
+    /// Se llama cada vez que la biblioteca se vuelve a leer de la base de datos.
+    @ObservationIgnored var onReload: (() -> Void)?
     var artistMode: MatchMode { didSet { changed() } }
     var tagMode: MatchMode { didSet { changed() } }
     var search: String { didSet { changed() } }
@@ -82,6 +84,7 @@ final class Library {
             searchKeys = Dictionary(songs.map { ($0.id, $0.searchKey) }, uniquingKeysWith: { first, _ in first })
             artistKeys = Dictionary(songs.map { ($0.id, $0.artistsJoined) }, uniquingKeysWith: { first, _ in first })
             refilter()
+            onReload?()
         } catch {
             NSLog("No se pudo cargar la biblioteca: \(error.localizedDescription)")
             onError?(error)

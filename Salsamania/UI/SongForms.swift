@@ -513,8 +513,13 @@ struct DownloadPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             PanelHeader(title: "Descargar") {
-                if model.listImport != nil {
-                    Button("Volver a la lista") { model.panel = .importList }
+                // Solo mientras queden canciones de la lista por resolver (dudosas, sin resultado o sin marcar).
+                if let session = model.listImport {
+                    let left = session.unresolvedCount(requested: Set(model.downloads.tasks.map(\.videoID)))
+                    if left > 0 {
+                        Button("Volver a la lista (\(left))") { model.panel = .importList }
+                            .tip("Quedan \(left) canciones de «\(session.list.name)» sin descargar: dudosas, sin resultado o que dejaste sin marcar")
+                    }
                 }
                 Button("Importar lista") { model.openImportList() }
                     .helpTip("Importa una lista desde un enlace de Spotify (playlist o álbum) o desde un archivo JSON. La app marca las canciones que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.")
@@ -642,7 +647,7 @@ struct DownloadPanel: View {
             let info = await Metadata.fetch(videoID: id)
             loadingInfo = false
             guard videoID == id, let info else { return }
-            title = info.title
+            title = model.titleStyle.format(info.title)
             thumbnail = info.thumbnail
             suggestions = info.artists
             unmatched = []
@@ -700,7 +705,7 @@ struct DownloadPanel: View {
 
     private func submit() {
         guard let videoID else { return }
-        model.downloads.start(DownloadRequest(videoID: videoID, title: Metadata.capitalizeFirst(title), cantante: cantante.nilIfEmpty,
+        model.downloads.start(DownloadRequest(videoID: videoID, title: model.titleStyle.format(title), cantante: cantante.nilIfEmpty,
                                               compositor: compositor.nilIfEmpty, note: note.nilIfEmpty,
                                               artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags), coverURL: thumbnail))
         Self.lastSubmitted = videoID
@@ -717,5 +722,7 @@ struct DownloadPanel: View {
         tags = []
         thumbnail = nil
         message = nil
+        // Se pasa a la pestaña de descargas para seguir el avance; «Nueva descarga» queda lista para la siguiente.
+        tab = "list"
     }
 }

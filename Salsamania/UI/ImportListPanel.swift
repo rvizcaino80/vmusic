@@ -293,7 +293,7 @@ struct ImportListPanel: View {
                 }
             }
             guard !artistIDs.isEmpty else { continue }
-            model.downloads.start(DownloadRequest(videoID: found.id, title: Metadata.capitalizeFirst(row.item.title), cantante: nil, compositor: nil,
+            model.downloads.start(DownloadRequest(videoID: found.id, title: model.titleStyle.format(row.item.title), cantante: nil, compositor: nil,
                                                   note: nil, artistIDs: artistIDs, tagIDs: Array(tags), coverURL: nil, playlist: target))
             started += 1
         }
