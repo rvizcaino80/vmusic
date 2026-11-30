@@ -252,6 +252,10 @@ final class ListImportSession {
         let songs = model.library.songs
         rows = list.songs.enumerated().map { index, item in
             if let song = ListImport.findInLibrary(item, songs: songs) { return Row(id: index, item: item, status: .owned(song.id)) }
+            // Con enlace propio (listas de YouTube Music) el vídeo ya se conoce: no hay nada que buscar.
+            if let link = item.link, let id = Metadata.videoID(from: link) {
+                return Row(id: index, item: item, status: .found(ImportCandidate(id: id, title: item.title, author: item.artists.joined(separator: ", "), confident: true)))
+            }
             // Lo que ya se buscó otra vez se recupera sin volver a buscar.
             if let cached = ImportCache.lookup(item) {
                 if var candidate = cached {

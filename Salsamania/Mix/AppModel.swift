@@ -46,6 +46,8 @@ struct AppDialog: Identifiable {
     /// Con texto de ejemplo, el diálogo muestra un campo de texto.
     var placeholder: String?
     var initialText = ""
+    /// El campo de texto se puede dejar vacío (por defecto hay que escribir algo para aceptar).
+    var allowsEmpty = false
     var actions: [Action]
 }
 
@@ -398,8 +400,9 @@ final class AppModel {
                            actions: [.init(title: confirm, primary: !destructive, destructive: destructive) { _ in action() }])
     }
 
-    func prompt(title: String, message: String? = nil, placeholder: String, initial: String = "", confirm: String, action: @escaping (String) -> Void) {
-        dialog = AppDialog(title: title, message: message, placeholder: placeholder, initialText: initial,
+    func prompt(title: String, message: String? = nil, placeholder: String, initial: String = "", confirm: String, allowEmpty: Bool = false,
+                action: @escaping (String) -> Void) {
+        dialog = AppDialog(title: title, message: message, placeholder: placeholder, initialText: initial, allowsEmpty: allowEmpty,
                            actions: [.init(title: confirm, primary: true) { text in action(text) }])
     }
 
@@ -505,7 +508,7 @@ final class AppModel {
     func renameSession() {
         prompt(title: sessionName.isEmpty ? "Nombre del evento" : "Cambiar el nombre del evento",
                message: "Por ejemplo, «Cumple de Jane». Se muestra en el panel junto a la cola. Déjalo vacío para quitarlo.",
-               placeholder: "Nombre del evento o de la sesión", initial: sessionName, confirm: "Guardar") { [weak self] text in
+               placeholder: "Nombre del evento o de la sesión", initial: sessionName, confirm: "Guardar", allowEmpty: true) { [weak self] text in
             self?.sessionName = text.trimmed
         }
     }

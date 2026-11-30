@@ -522,7 +522,7 @@ struct DownloadPanel: View {
                     }
                 }
                 Button("Importar lista") { model.openImportList() }
-                    .helpTip("Importa una lista desde un enlace de Spotify (playlist o álbum) o desde un archivo JSON. La app marca las canciones que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.")
+                    .helpTip("Importa una lista desde un enlace de Spotify o de YouTube Music (playlist o álbum), o desde un archivo JSON. La app marca las canciones que ya tienes, busca las que haga falta en YouTube Music y te deja revisarlas antes de descargar.")
             }
             HStack {
                 ButtonGroup {

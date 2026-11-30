@@ -317,8 +317,42 @@ extension AppModel {
                         }
                     }
                 }),
+                ("Enlace de YouTube Music", { [weak self] in
+                    DispatchQueue.main.async {
+                        self?.prompt(title: "Enlace de YouTube Music", message: "Pega el enlace de una playlist o un álbum de YouTube Music o YouTube.",
+                                     placeholder: "https://music.youtube.com/playlist?list=…", initial: "", confirm: "Leer la lista") { text in
+                            self?.importYouTubeList(text)
+                        }
+                    }
+                }),
                 ("Archivo JSON", { [weak self] in DispatchQueue.main.async { self?.openImportFile() } }),
                ])
+    }
+
+    /// Lee una playlist o un álbum de YouTube Music y abre el panel de importación con sus canciones.
+    /// Cada canción ya trae su vídeo, así que no hace falta buscarla: solo se cruza con la biblioteca.
+    func importYouTubeList(_ link: String) {
+        guard let listID = DownloadManager.playlistID(from: link) else {
+            showToast("Ese enlace no es de una playlist ni de un álbum de YouTube Music", error: true)
+            return
+        }
+        showToast("Leyendo la lista de YouTube Music…")
+        Task { @MainActor in
+            do {
+                let result = try await downloads.fetchPlaylist(listID: listID)
+                let songs = result.entries.map { entry -> ImportList.Item in
+                    let artists = Metadata.splitArtists(entry.uploader)
+                    return ImportList.Item(artists: artists.isEmpty ? ["Sin artista"] : artists, title: entry.title,
+                                           link: "https://www.youtube.com/watch?v=\(entry.id)")
+                }
+                listImport?.stopSearch()
+                listImport = ListImportSession(list: ImportList(name: result.title, source: "Lista de YouTube Music", songs: songs), model: self)
+                panel = .importList
+                showToast("\(songs.count) canciones leídas de YouTube Music")
+            } catch {
+                report(error)
+            }
+        }
     }
 
     /// Lee una playlist o álbum de Spotify y abre el panel de importación con sus canciones.

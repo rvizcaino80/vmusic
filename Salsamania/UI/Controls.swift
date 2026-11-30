@@ -439,7 +439,8 @@ struct DialogOverlay: View {
     @State private var text = ""
     @FocusState private var typing: Bool
 
-    private var needsText: Bool { dialog.placeholder != nil }
+    /// Hay que escribir algo para aceptar: el diálogo tiene campo de texto y no admite dejarlo vacío.
+    private var needsText: Bool { dialog.placeholder != nil && !dialog.allowsEmpty }
     private var stacked: Bool { dialog.actions.count > 1 }
 
     var body: some View {
@@ -487,7 +488,7 @@ struct DialogOverlay: View {
         }
         .onAppear {
             text = dialog.initialText
-            typing = needsText
+            typing = dialog.placeholder != nil
         }
         .accessibilityAddTraits(.isModal)
     }
