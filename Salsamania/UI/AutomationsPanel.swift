@@ -73,6 +73,8 @@ private struct SetBuilderView: View {
             }
             HStack(spacing: 8) {
                 Spacer()
+                Button("Nueva sesión") { startSession() }.disabled(blocks.isEmpty)
+                    .helpTip("Arma el set y empieza de cero con él: corta la música, vacía los decks y la cola y reinicia el resumen de la sesión. Pide confirmación.")
                 Button("Agregar al final de la cola") { generate(replace: false) }.disabled(blocks.isEmpty)
                 Button("Reemplazar la cola") { generate(replace: true) }
                     .buttonStyle(PanelButtonStyle(primary: true)).disabled(blocks.isEmpty)
@@ -136,6 +138,16 @@ private struct SetBuilderView: View {
         let used = Set(blocks.map(\.tagID))
         guard let tag = tags.first(where: { !used.contains($0.id) }) ?? tags.first else { return }
         blocks.append(.init(tagID: tag.id, minutes: 30))
+    }
+
+    /// Arma el set sin excluir nada (los decks y la cola se van a vaciar) y lo entrega a una sesión nueva.
+    private func startSession() {
+        let songs = SetBuilder.build(songs: available.shuffled(), blocks: blocks, options: options).flatMap { $0 }
+        guard !songs.isEmpty else {
+            model.showToast("No hay canciones disponibles para esos bloques", error: true)
+            return
+        }
+        model.newSession(with: songs)
     }
 
     private func generate(replace: Bool) {

@@ -173,7 +173,7 @@ final class AppModel {
             let restored = mixer.restoreSaved { [library] in library.song($0) }
             if restored > 0, !db.importedLegacy { showToast("Cola recuperada: \(restored) canciones") }
         }
-        panel = .library
+        // La app abre en la ventana principal, sin ningún panel desplegado.
         #if DEBUG
         runTestHooks()
         #endif
@@ -436,17 +436,26 @@ final class AppModel {
     }
 
     /// Nueva sesión: tras confirmar, vacía decks y cola y pone en cero el resumen de la sesión.
-    /// El historial, las playlists y los ajustes no se tocan.
-    func newSession() {
+    /// El historial, las playlists y los ajustes no se tocan. Con `songs`, la sesión nueva empieza
+    /// con esas canciones cargadas (las dos primeras en los decks), sin arrancar la música.
+    func newSession(with songs: [Song] = []) {
+        let loads = songs.isEmpty ? "" : " Después se cargan las \(songs.count) canciones del set."
         confirm(title: "¿Empezar una nueva sesión?",
-                message: "Se corta la música, se vacían los dos decks y la cola, y el resumen de la sesión vuelve a cero. No se puede deshacer.",
+                message: "Se corta la música, se vacían los dos decks y la cola, y el resumen de la sesión vuelve a cero. No se puede deshacer." + loads,
                 confirm: "Nueva sesión", destructive: true) { [weak self] in
             guard let self else { return }
             self.audio.preview.stop()
             self.mixer.reset()
             self.sessionPlays = []
             self.sessionStart = nil
-            self.showToast("Nueva sesión")
+            if songs.isEmpty {
+                self.showToast("Nueva sesión")
+            } else {
+                self.mixer.add(songs, mode: .append)
+                let seconds = songs.reduce(0.0) { $0 + SetBuilder.playSeconds($1) }
+                self.showToast("Nueva sesión con \(songs.count) canciones, \(SetBuilder.describe(seconds: seconds))")
+                self.panel = nil
+            }
         }
     }
 
