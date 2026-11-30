@@ -2,13 +2,15 @@ import AVFoundation
 
 /// Efectos de ambiente: sonidos cortos que suenan encima de la música, por la salida principal.
 /// Varios efectos pueden sonar a la vez, cada uno en su propia voz.
-/// El usuario crea los suyos con un nombre, un emoji y un archivo de audio (MP3 o WAV). No hay efectos de fábrica.
+/// El usuario crea los suyos con un nombre, un emoji o una letra y un archivo de audio (MP3 o WAV).
+/// La app trae dos de fábrica, que se instalan una sola vez y se pueden editar o quitar como cualquier otro.
 @Observable
 final class SoundBoard {
     struct Pad: Identifiable, Equatable {
         let id: String
         var emoji: String
         var name: String
+        /// Portada de la tarjeta: un emoji o una letra (se guarda en `emoji` por compatibilidad).
         /// Nombre del archivo dentro de la carpeta de efectos.
         var file: String
         /// Volumen propio del efecto (0…1), que se multiplica por el volumen general.
@@ -61,6 +63,7 @@ final class SoundBoard {
     private static let storageKey = "effects.pads"
     private static let volumeKey = "effects.volume"
     private static let duckKey = "effects.duck"
+    private static let factoryKey = "effects.factoryInstalled"
     private static let duckAmountKey = "effects.duckAmount"
     private static var folder: URL {
         let url = Paths.appSupport.appendingPathComponent("effects")
@@ -84,6 +87,26 @@ final class SoundBoard {
             return Pad(id: id, emoji: emoji, name: name, file: file, volume: volume)
         }
         applyVolume()
+        installFactoryPads()
+    }
+
+    /// Efectos que vienen con la app: portada, nombre y archivo dentro del paquete.
+    private static let factory: [(emoji: String, name: String, resource: String)] = [
+        ("🍻", "Cerveza", "efecto-cerveza"),
+        ("🕺🏼", "Toma salsa", "efecto-toma-salsa"),
+    ]
+
+    /// Instala los efectos de fábrica la primera vez. Si ya había efectos propios no se añade nada,
+    /// y si después se quitan no vuelven a aparecer.
+    private func installFactoryPads() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.factoryKey) else { return }
+        defaults.set(true, forKey: Self.factoryKey)
+        guard pads.isEmpty else { return }
+        for item in Self.factory {
+            guard let url = Bundle.main.url(forResource: item.resource, withExtension: "wav") else { continue }
+            try? add(name: item.name, emoji: item.emoji, file: url)
+        }
     }
 
     /// Volumen de cada voz: el general por el del efecto que la ocupa.

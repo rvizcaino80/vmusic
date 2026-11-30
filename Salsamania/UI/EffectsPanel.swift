@@ -56,7 +56,7 @@ struct EffectsPanel: View {
             if board.pads.isEmpty {
                 VStack(spacing: 8) {
                     Text("Todavía no hay efectos").font(.gl(.title3).weight(.semibold))
-                    Text("Agrega uno con un nombre, un emoji y un archivo MP3 o WAV.").foregroundStyle(.secondary)
+                    Text("Agrega uno con un nombre, un emoji o una letra y un archivo MP3 o WAV.").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -80,7 +80,7 @@ struct EffectsPanel: View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button { board.trigger(pad) } label: {
             VStack(spacing: 6) {
-                Text(pad.emoji).font(.system(size: 42))
+                PadCover(text: pad.emoji, size: 42)
                 Text(pad.name).font(.gl(.body).weight(.semibold)).foregroundStyle(Ink.gray(0.12))
                     .lineLimit(1)
             }
@@ -136,6 +136,25 @@ struct EffectsPanel: View {
         .accessibilityLabel("Efecto \(pad.name)")
     }
 
+    /// Portada de un efecto: el emoji tal cual, o la letra en grande y en el color de acento.
+    private struct PadCover: View {
+        let text: String
+        let size: CGFloat
+
+        /// Es una letra o un número suelto, no un emoji.
+        static func isLetter(_ text: String) -> Bool {
+            text.count == 1 && text.allSatisfy { $0.isLetter || $0.isNumber }
+        }
+
+        var body: some View {
+            if Self.isLetter(text) {
+                Text(text.uppercased()).font(.system(size: size, weight: .heavy, design: .rounded)).foregroundStyle(.tint)
+            } else {
+                Text(text).font(.system(size: size))
+            }
+        }
+    }
+
     /// Relleno de avance de una tarjeta. Vista aparte: se redibuja en cada fotograma solo mientras el efecto suena.
     private struct PadFill: View {
         let playback: SoundBoard.Playback
@@ -161,9 +180,9 @@ struct EffectsPanel: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(isNew ? "Nuevo efecto" : "Editar efecto").font(.gl(.headline))
             HStack(spacing: 12) {
-                Text(emoji).font(.system(size: 34)).frame(width: 52, height: 52)
+                PadCover(text: emoji, size: 34).frame(width: 52, height: 52)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Ink.gray(0.93)))
-                    .accessibilityLabel("Emoji elegido: \(emoji)")
+                    .accessibilityLabel("Portada elegida: \(emoji)")
                 InputField(placeholder: "Nombre del efecto", text: $name, onSubmit: save)
             }
             emojiPicker
@@ -192,21 +211,21 @@ struct EffectsPanel: View {
     }
 
     /// Selector con todos los emojis: los frecuentes, todos en una rejilla con desplazamiento y las banderas.
-    /// También se puede escribir o pegar uno, o abrir el selector de macOS, que tiene buscador.
+    /// También se puede escribir una letra, pegar un emoji o abrir el selector de macOS, que tiene buscador.
     private var emojiPicker: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 TextField("", text: Binding(get: { "" }, set: { typed in
-                    // Se queda con el último emoji escrito o pegado.
-                    if let last = typed.last(where: { !$0.isWhitespace }) { emoji = String(last) }
-                }), prompt: Text("Escribe o pega un emoji").foregroundStyle(Ink.gray(0.55)))
+                    // Se queda con el último carácter escrito o pegado: un emoji, o una letra o número en mayúscula.
+                    if let last = typed.last(where: { !$0.isWhitespace }) { emoji = PadCover.isLetter(String(last)) ? String(last).uppercased() : String(last) }
+                }), prompt: Text("Escribe una letra o pega un emoji").foregroundStyle(Ink.gray(0.55)))
                     .textFieldStyle(.plain)
                     .foregroundStyle(Ink.gray(0.1))
                     .focused($typingEmoji)
                     .modifier(InputBox(focused: typingEmoji))
                     .frame(width: 220)
-                    .accessibilityLabel("Escribir o pegar un emoji")
+                    .accessibilityLabel("Escribir una letra o pegar un emoji")
                 Button("Selector de macOS") {
                     typingEmoji = true
                     // El selector del sistema escribe en el campo que tiene el foco.
