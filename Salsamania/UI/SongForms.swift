@@ -507,6 +507,8 @@ struct DownloadPanel: View {
     @State private var playlistID: String?
     /// El enlace pegado es una playlist o un álbum de Spotify.
     @State private var spotifyLink = false
+    /// Pestaña visible: "new" (descargar una canción) o "list" (ver las descargas).
+    @State private var tab = "new"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -517,6 +519,19 @@ struct DownloadPanel: View {
                 Button("Importar lista") { model.openImportList() }
                     .helpTip("Importa una lista desde un enlace de Spotify (playlist o álbum) o desde un archivo JSON. La app marca las canciones que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.")
             }
+            HStack {
+                ButtonGroup {
+                    Button { tab = "new" } label: { TabLabel("Nueva descarga", selected: tab == "new") }
+                    GroupDivider()
+                    Button { tab = "list" } label: {
+                        TabLabel(model.downloads.activeCount > 0 ? "Descargas \(model.downloads.activeCount)" : "Descargas", selected: tab == "list")
+                    }
+                }
+                Spacer()
+            }
+            if tab == "list" {
+                DownloadsListView()
+            } else {
             Form {
                 Section {
                     InputField(placeholder: "Pega aquí el enlace de YouTube Music o YouTube", text: $url)
@@ -581,40 +596,16 @@ struct DownloadPanel: View {
                     .disabled(videoID == nil || tags.isEmpty || title.trimmed.isEmpty || artists.compactMap { $0 }.isEmpty)
             }
 
-            if !model.downloads.tasks.isEmpty {
-                Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(model.downloads.tasks) { task in taskRow(task) }
-                    }
-                }
-                .frame(maxHeight: 150)
             }
         }
         .padding(20)
-        .onAppear(perform: pasteFromClipboard)
-    }
-
-    @ViewBuilder private func taskRow(_ task: DownloadTask) -> some View {
-        HStack(spacing: 8) {
-            switch task.state {
-            case .queued: Image(systemName: "clock").foregroundStyle(.secondary)
-            case .downloading, .saving: ProgressView().controlSize(.small)
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        .onAppear {
+            // Tras encolar una tanda (playlist o lista importada) se abre directamente la lista de descargas.
+            if model.downloads.revealList {
+                model.downloads.revealList = false
+                tab = "list"
             }
-            VStack(alignment: .leading) {
-                Text(task.title).lineLimit(1)
-                switch task.state {
-                case .queued: Text("En espera").font(.gl(.caption)).foregroundStyle(.secondary)
-                case .downloading: Text("Descargando…").font(.gl(.caption)).foregroundStyle(.secondary)
-                case .saving: Text("Guardando…").font(.gl(.caption)).foregroundStyle(.secondary)
-                case .done: Text("Completada").font(.gl(.caption)).foregroundStyle(.secondary)
-                case .failed(let reason): Text(reason).font(.gl(.caption)).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
-                }
-            }
-            Spacer()
-            if !task.isActive { Button("Cerrar") { model.downloads.dismiss(task.id) } }
+            pasteFromClipboard()
         }
     }
 

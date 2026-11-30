@@ -66,6 +66,7 @@ final class AppModel {
             // Al abrir un panel de detalle se recuerda desde dónde, para volver ahí al guardar o cancelar.
             if let panel, panel.isDetail, oldValue?.isDetail != true { panelBeforeDetail = oldValue }
             audio.preview.stop()
+            streamPreview.stop()
             // Se suelta el foco del campo que lo tuviera: su contorno quedaba dibujado encima del panel.
             NSApp?.keyWindow?.makeFirstResponder(nil)
             // La biblioteca ya está al día en memoria: al abrir solo se revisa, sin bloquear la apertura,
@@ -82,6 +83,8 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Escucha de resultados de búsqueda sin descargarlos (panel de importar lista).
+    let streamPreview = StreamPreview()
     /// Lista que se está importando (nil si no hay ninguna abierta). Sigue viva con el panel cerrado.
     var listImport: ListImportSession?
     /// Canción que la biblioteca debe seleccionar y dejar a la vista al abrirse (nil si no hay ninguna pendiente).
@@ -161,6 +164,8 @@ final class AppModel {
             self?.scheduleRefill()
         }
         mixer.onQueueChanged = { [weak self] in self?.scheduleRefill() }
+        streamPreview.outputDeviceUID = { [settings] in settings.previewDeviceUID }
+        streamPreview.onError = { [weak self] message in self?.showToast(message, error: true) }
         continuous.onChange = { [weak self] in self?.scheduleRefill() }
         mixer.onDeckLoaded = { [weak self] deck in
             self?.scheduleRefill()

@@ -91,7 +91,7 @@ struct ImportListPanel: View {
                 GroupDivider()
                 Button { filter = "missing" } label: { TabLabel("Sin resultado \(missing)", selected: filter == "missing") }
             }
-            HelpIcon(text: "Encontradas: el título y el artista coinciden con la lista. Dudosas: se encontró algo, pero no coincide del todo; vienen desmarcadas para que las revises. Usa «Ver» para escuchar lo que se encontró y «Enlace» para pegar el vídeo correcto.")
+            HelpIcon(text: "Encontradas: el título y el artista coinciden con la lista. Dudosas: se encontró algo, pero no coincide del todo; vienen desmarcadas para que las revises. Usa el botón de reproducir para escuchar lo encontrado sin salir de la app, «Ver» para abrirlo en YouTube Music y «Enlace» para pegar el vídeo correcto.")
             Spacer()
             ButtonGroup {
                 Button { session.setAllSelected(true) { row in visible([row]).count == 1 && candidate(row) != nil } } label: { GroupLabel("Marcar") }
@@ -153,6 +153,7 @@ struct ImportListPanel: View {
             // punto en todas las filas, tengan botones o no.
             HStack(spacing: 8) {
                 if let found {
+                    listenButton(found)
                     Button("Ver") {
                         if let url = URL(string: "https://music.youtube.com/watch?v=\(found.id)") { NSWorkspace.shared.open(url) }
                     }
@@ -165,10 +166,29 @@ struct ImportListPanel: View {
                         .tip("Volver a buscar").accessibilityLabel("Volver a buscar \(row.item.title)")
                 }
             }
-            .frame(width: 190, alignment: .trailing)
+            .frame(width: 230, alignment: .trailing)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .opacity(isOwned(row) ? 0.55 : 1)
+    }
+
+    /// Escuchar lo encontrado sin descargarlo ni salir de la app. Otro clic lo detiene.
+    private func listenButton(_ found: ImportCandidate) -> some View {
+        let preview = model.streamPreview
+        let playing = preview.playingID == found.id
+        let loading = preview.loadingID == found.id
+        return Button { preview.toggle(found.id) } label: {
+            Group {
+                if loading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: playing ? "stop.fill" : "play.fill")
+                }
+            }
+            .frame(width: 16, height: 16)
+        }
+        .tip(loading ? "Preparando el audio… (clic para cancelar)" : playing ? "Detener" : "Escuchar lo encontrado, sin descargarlo. Tarda unos segundos en empezar y suena por la salida secundaria.")
+        .accessibilityLabel(playing || loading ? "Detener la escucha" : "Escuchar \(found.title)")
     }
 
     @ViewBuilder private func status(_ row: Row) -> some View {
@@ -278,6 +298,7 @@ struct ImportListPanel: View {
             started += 1
         }
         model.showToast(target == nil ? "\(started) descargas en cola" : "\(started) descargas en cola; se van agregando a «\(playlistName.trimmed)»")
+        model.downloads.revealList = true
         model.panel = .download
     }
 }

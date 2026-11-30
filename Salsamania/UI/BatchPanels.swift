@@ -292,6 +292,7 @@ struct PlaylistDownloadPanel: View {
             started += 1
         }
         model.showToast(target == nil ? "\(started) descargas en cola" : "\(started) descargas en cola; se van agregando a «\(playlistName.trimmed)»")
+        model.downloads.revealList = true
         model.panel = .download
     }
 }

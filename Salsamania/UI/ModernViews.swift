@@ -230,10 +230,19 @@ struct ModernMixBar: View {
             .tip(mixer.isAnySounding ? "Pausar" : "Reproducir")
             .accessibilityLabel(mixer.isAnySounding ? "Pausar" : "Reproducir")
 
-            Button { mixer.mixNow() } label: {
+            // Con la tecla Opción pulsada el botón pasa a «Saltar ahora»: corta a la siguiente sin crossfade.
+            let skip = model.isOptionDown
+            Button { if NSEvent.modifierFlags.contains(.option) { mixer.next() } else { mixer.mixNow() } } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "arrow.left.arrow.right").font(.system(size: 13, weight: .semibold))
-                    if !compact { Text("Mezclar ahora").font(.gl(.body).weight(.medium)) }
+                    Image(systemName: skip ? "forward.end.fill" : "arrow.left.arrow.right").font(.system(size: 13, weight: .semibold))
+                    // Los dos textos ocupan lo mismo: el botón no cambia de ancho al pulsar Opción.
+                    if !compact {
+                        ZStack {
+                            Text("Mezclar ahora").opacity(skip ? 0 : 1)
+                            Text("Saltar ahora").opacity(skip ? 1 : 0)
+                        }
+                        .font(.gl(.body).weight(.medium))
+                    }
                 }
                 .foregroundStyle(Ink.fg)
                 .padding(.horizontal, 16).frame(height: 40)
@@ -244,8 +253,8 @@ struct ModernMixBar: View {
             .disabled(!mixer.canNext)
             // Durante la mezcla el botón se va llenando de izquierda a derecha.
             .background(MixFill(mixer: mixer, color: theme.primary))
-            .tip("Mezclar ahora: empieza ya el crossfade hacia la siguiente canción, con la duración configurada")
-            .accessibilityLabel("Mezclar ahora")
+            .tip("Mezclar ahora: empieza ya el crossfade hacia la siguiente canción. Con ⌥ pulsada, «Saltar ahora»: pasa a la siguiente de golpe, sin crossfade.")
+            .accessibilityLabel(skip ? "Saltar ahora" : "Mezclar ahora")
 
             // «Nueva sesión» y «Autosesión» comparten una sola pieza: las dos sirven para empezar.
             HStack(spacing: 0) {

@@ -30,6 +30,9 @@ struct DownloadTask: Identifiable {
     let videoID: String
     let title: String
     var state: State = .queued
+    /// Lo que se pidió descargar, para poder reintentar.
+    var request: DownloadRequest?
+    var startedAt: Date?
 
     var isActive: Bool { state == .queued || state == .downloading || state == .saving }
     var isRunning: Bool { state == .downloading || state == .saving }
@@ -39,11 +42,54 @@ struct DownloadTask: Identifiable {
 @Observable
 final class DownloadManager {
     private(set) var tasks: [DownloadTask] = []
+    /// Al abrir el panel Descargar, mostrar la pestaña de descargas (se pide tras encolar una tanda).
+    var revealList = false
+    /// Duración media de las descargas terminadas en esta sesión, para estimar lo que falta.
+    private(set) var averageSeconds: Double?
+    @ObservationIgnored private var finishedCount = 0
     @ObservationIgnored weak var model: AppModel?
 
     var activeCount: Int { tasks.filter(\.isActive).count }
+    var queuedCount: Int { tasks.filter { $0.state == .queued }.count }
+    var runningCount: Int { tasks.filter(\.isRunning).count }
+    var doneCount: Int { tasks.filter { $0.state == .done }.count }
+    var failedCount: Int { tasks.filter { if case .failed = $0.state { return true } else { return false } }.count }
 
-    func dismiss(_ id: UUID) { tasks.removeAll { $0.id == id } }
+    /// Tiempo estimado para terminar lo que está en curso y en espera (nil si aún no hay con qué calcular).
+    var estimatedRemaining: Double? {
+        guard let averageSeconds, activeCount > 0 else { return nil }
+        return Double(activeCount) * averageSeconds / Double(Self.maxConcurrent)
+    }
+
+    /// Quita una descarga de la lista. Si estaba en espera, ya no se descarga.
+    func dismiss(_ id: UUID) {
+        waiting.removeAll { $0.id == id }
+        tasks.removeAll { $0.id == id }
+    }
+
+    /// Cancela todas las que están en espera. Las que ya se están descargando terminan.
+    func cancelQueued() {
+        waiting.removeAll()
+        tasks.removeAll { $0.state == .queued }
+    }
+
+    func clearDone() { tasks.removeAll { $0.state == .done } }
+
+    /// Vuelve a poner en cola una descarga fallida.
+    func retry(_ id: UUID) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }), case .failed = tasks[index].state, let request = tasks[index].request else { return }
+        if (try? model?.db.songExists(ytid: request.videoID)) == true {
+            tasks[index].state = .failed("Esa canción ya está en la biblioteca")
+            return
+        }
+        tasks[index].state = .queued
+        waiting.append((id, request))
+        pump()
+    }
+
+    func retryFailed() {
+        for task in tasks { if case .failed = task.state { retry(task.id) } }
+    }
 
     private func update(_ id: UUID, _ state: DownloadTask.State) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
@@ -59,7 +105,7 @@ final class DownloadManager {
     func start(_ request: DownloadRequest) {
         guard let model else { return }
         let alreadyRunning = tasks.contains { $0.videoID == request.videoID && $0.isActive }
-        let task = DownloadTask(videoID: request.videoID, title: request.title)
+        let task = DownloadTask(videoID: request.videoID, title: request.title, request: request)
         tasks.insert(task, at: 0)
         if alreadyRunning {
             update(task.id, .failed("Esa canción ya se está descargando"))
@@ -80,6 +126,7 @@ final class DownloadManager {
             // Pudo cerrarse desde la lista antes de empezar.
             guard let task = tasks.first(where: { $0.id == next.id }) else { continue }
             update(task.id, .downloading)
+            if let index = tasks.firstIndex(where: { $0.id == task.id }) { tasks[index].startedAt = Date() }
             run(task, next.request)
         }
     }
@@ -110,10 +157,15 @@ final class DownloadManager {
                     model.analyzer.analyze(song)
                 }
                 update(task.id, .done)
-                notify(title: "Descarga completada", body: request.title)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-                    guard let self, self.tasks.first(where: { $0.id == task.id })?.state == .done else { return }
-                    self.dismiss(task.id)
+                // Las terminadas se quedan en la lista de descargas hasta que se quiten desde ahí.
+                if let started = tasks.first(where: { $0.id == task.id })?.startedAt {
+                    let seconds = Date().timeIntervalSince(started)
+                    finishedCount += 1
+                    averageSeconds = ((averageSeconds ?? seconds) * Double(finishedCount - 1) + seconds) / Double(finishedCount)
+                }
+                // Con una tanda grande no se avisa de cada canción, solo al terminar todas.
+                if activeCount == 0 {
+                    notify(title: doneCount > 1 ? "Descargas completadas" : "Descarga completada", body: doneCount > 1 ? "\(doneCount) canciones" : request.title)
                 }
             } catch {
                 // Si no llegó a guardarse en la biblioteca, no se deja el MP3 suelto en la carpeta de música.
