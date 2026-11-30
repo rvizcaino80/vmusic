@@ -353,6 +353,8 @@ struct WaveformView: View {
     /// Color del velo sobre las zonas recortadas por las marcas.
     var shade: Color = .white
     var onSeek: ((Double) -> Void)?
+    /// Dibuja la línea del cursor. El editor de marcas la apaga porque pinta la suya, que se puede arrastrar.
+    var showsCursor = true
 
     var body: some View {
         GeometryReader { geo in
@@ -374,7 +376,7 @@ struct WaveformView: View {
                         let x = CGFloat(end / duration) * width
                         Rectangle().fill(shade.opacity(0.28)).frame(width: max(0, width - x), height: height).offset(x: x)
                     }
-                    Rectangle().fill(cursor).frame(width: 2, height: height).offset(x: playedX - 1)
+                    if showsCursor { Rectangle().fill(cursor).frame(width: 2, height: height).offset(x: playedX - 1) }
                 }
             }
             .frame(width: width, height: height, alignment: .topLeading)

@@ -78,30 +78,56 @@ struct WavePanel: View {
     private func editor(width: CGFloat, height: CGFloat) -> some View {
         let scale = duration > 0 ? width / duration : 0
         return ZStack(alignment: .topLeading) {
-            WaveformView(peaks: peaks, duration: duration, position: playheadNow, start: start, end: end,
-                         color: model.theme.waveA, onSeek: nil)
+            // La onda es solo dibujo: no cambia mientras se mueve el cursor (redibujarla entera en cada
+            // movimiento era lo que hacía que el arrastre fuera a saltos) y no recibe clics.
+            WaveformView(peaks: peaks, duration: duration, position: 0, start: start, end: end,
+                         color: model.theme.waveA, onSeek: nil, showsCursor: false)
+                .frame(width: width, height: height)
+                .allowsHitTesting(false)
+            // Clic en cualquier punto: el cursor salta ahí. Si se sigue arrastrando, el cursor acompaña al puntero.
+            Color.clear
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
-                // Clic en cualquier punto de la onda: el cursor salta ahí. Arrastrar: el cursor sigue al puntero.
-                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                    guard scale > 0 else { return }
-                    if !scrubbing {
-                        scrubbing = true
-                        // Mientras se arrastra, la escucha se detiene; al soltar sigue desde el punto nuevo.
-                        resumeAfterScrub = isPlaying
-                        if isPlaying { preview.stop() }
-                    }
-                    playhead = min(max(0, Double(value.location.x / scale)), duration)
-                }.onEnded { _ in
-                    scrubbing = false
-                    if resumeAfterScrub, let song { play(song) }
-                    resumeAfterScrub = false
-                })
+                .gesture(scrubGesture(scale: scale))
+            playheadLine(scale: scale, height: height)
             marker("Inicio", at: start, scale: scale, height: height) { start = min(max(0, $0), end - 0.01) }
             marker("Fin", at: end, scale: scale, height: height) { end = max(min(duration, $0), start + 0.01) }
         }
         .frame(width: width, height: height)
         .coordinateSpace(name: "wave")
+    }
+
+    /// Arrastre del cursor de escucha, en coordenadas de la onda.
+    private func scrubGesture(scale: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { value in
+            guard scale > 0 else { return }
+            if !scrubbing {
+                scrubbing = true
+                // Mientras se arrastra, la escucha se detiene; al soltar sigue desde el punto nuevo.
+                resumeAfterScrub = isPlaying
+                if isPlaying { preview.stop() }
+            }
+            playhead = min(max(0, Double(value.location.x / scale)), duration)
+        }.onEnded { _ in
+            scrubbing = false
+            if resumeAfterScrub, let song { play(song) }
+            resumeAfterScrub = false
+        }
+    }
+
+    /// Cursor de escucha: línea blanca que se puede agarrar y arrastrar. Sobre ella el puntero cambia
+    /// al de mover a los lados, igual que en los recuadros de inicio y fin.
+    private func playheadLine(scale: CGFloat, height: CGFloat) -> some View {
+        Rectangle().fill(Color.white).frame(width: 2, height: height)
+            .frame(width: 16, height: height)
+            .contentShape(Rectangle())
+            .offset(x: CGFloat(playheadNow) * scale - 8)
+            .gesture(scrubGesture(scale: scale))
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .accessibilityLabel("Cursor de escucha")
+            .accessibilityValue(Song.format(seconds: playheadNow))
     }
 
     /// Marca de inicio o de fin. Solo se arrastra desde el recuadro de arriba; la línea no responde al
