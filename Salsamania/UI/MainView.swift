@@ -96,6 +96,7 @@ struct Sidebar: View {
         if panel == .library, case .wave = model.panel { return true }
         if panel == .library, case .batch = model.panel { return true }
         if panel == .download, case .downloadPlaylist = model.panel { return true }
+        if panel == .download, model.panel == .importList { return true }
         return false
     }
 
@@ -151,6 +152,7 @@ struct PanelContainer: View {
             case .edit(let id): EditPanel(songID: id).id(id)
             case .batch(let ids): BatchEditPanel(songIDs: ids).id(ids)
             case .downloadPlaylist(let list): PlaylistDownloadPanel(listID: list).id(list)
+            case .importList: ImportListPanel()
             case .wave(let id): WavePanel(songID: id).id(id)
             }
         }

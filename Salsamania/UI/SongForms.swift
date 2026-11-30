@@ -508,7 +508,13 @@ struct DownloadPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelHeader(title: "Descargar")
+            PanelHeader(title: "Descargar") {
+                if model.listImport != nil {
+                    Button("Volver a la lista") { model.panel = .importList }
+                }
+                Button("Importar lista") { model.openImportList() }
+                    .helpTip("Abre un archivo JSON con una lista de canciones (artista y título). La app marca las que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.")
+            }
             Form {
                 Section {
                     InputField(placeholder: "Pega aquí el enlace de YouTube Music o YouTube", text: $url)

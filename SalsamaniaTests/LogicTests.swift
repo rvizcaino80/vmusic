@@ -219,6 +219,32 @@ final class MixLogicTests: XCTestCase {
         XCTAssertEqual(ContinuousMix.pick(count: 5, from: songs, sizes: [3: 2], run: &run).count, 4)
     }
 
+    func testImportListParsesStandardJSON() throws {
+        let json = """
+        { "nombre": "Prueba", "fuente": "Aquí",
+          "canciones": [ { "artista": "Uno", "titulo": "Primera" },
+                         { "artista": ["Dos", "Tres"], "titulo": "Segunda", "enlace": "https://youtu.be/abcdefghijk" },
+                         { "titulo": "Sin artista" } ] }
+        """
+        let list = try ListImport.parse(Data(json.utf8))
+        XCTAssertEqual(list.name, "Prueba")
+        XCTAssertEqual(list.source, "Aquí")
+        // La entrada sin artista se descarta.
+        XCTAssertEqual(list.songs.map(\.title), ["Primera", "Segunda"])
+        XCTAssertEqual(list.songs[1].artists, ["Dos", "Tres"])
+        XCTAssertEqual(list.songs[1].link, "https://youtu.be/abcdefghijk")
+        XCTAssertThrowsError(try ListImport.parse(Data("{}".utf8)))
+    }
+
+    func testImportListMatchesLibrary() {
+        let songs = [song(1, tag: 1, artist: 7), song(2, tag: 1, artist: 8)]
+        // Mismo título sin importar mayúsculas, acentos ni notas entre paréntesis; el artista debe coincidir.
+        let hit = ListImport.findInLibrary(.init(artists: ["ARTISTA 7"], title: "canción 1 (En vivo)"), songs: songs)
+        XCTAssertEqual(hit?.id, 1)
+        XCTAssertNil(ListImport.findInLibrary(.init(artists: ["Otro"], title: "Canción 1"), songs: songs))
+        XCTAssertNil(ListImport.findInLibrary(.init(artists: ["Artista 7"], title: "Otra canción"), songs: songs))
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.

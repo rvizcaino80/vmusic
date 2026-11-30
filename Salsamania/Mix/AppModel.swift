@@ -10,6 +10,8 @@ enum Panel: Hashable {
     case batch([Int64])
     /// Revisión y descarga de una playlist de YouTube (identificador de la lista).
     case downloadPlaylist(String)
+    /// Importar una lista de canciones desde un archivo JSON.
+    case importList
 
     /// Paneles que se abren desde otro sitio para editar algo concreto.
     var isDetail: Bool {
@@ -22,7 +24,7 @@ enum Panel: Hashable {
     /// Los paneles anchos ocupan casi toda la ventana.
     var isWide: Bool {
         switch self {
-        case .library, .history, .wave, .downloadPlaylist: return true
+        case .library, .history, .wave, .downloadPlaylist, .importList: return true
         default: return false
         }
     }
@@ -80,6 +82,8 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Lista que se está importando (nil si no hay ninguna abierta). Sigue viva con el panel cerrado.
+    var listImport: ListImportSession?
     /// Canción que la biblioteca debe seleccionar y dejar a la vista al abrirse (nil si no hay ninguna pendiente).
     var libraryReveal: Int64?
     /// Música continua: ajustes y tanda en curso.

@@ -103,6 +103,8 @@ struct ModernDeckView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity)
+        // Mientras suena, el fondo de la tarjeta se va llenando con el color del deck al ritmo de la canción.
+        .background(DeckFill(deck: deck, color: color))
         // El deck que suena se distingue por el borde de su color.
         .background(ModernCard(line: sounding ? color : Ink.cardLine, lineWidth: sounding ? 1.5 : 1))
         .animation(.easeInOut(duration: 0.3), value: deck.status)
@@ -157,6 +159,23 @@ struct ModernDeckView: View {
         .background(DarkButtonBackground(shape: Capsule()))
         .tip("Mantén pulsado para escuchar en la salida secundaria")
         .accessibilityLabel("Pre-escucha del deck \(deck.name)")
+    }
+}
+
+/// Fondo de avance del deck que suena: se llena de izquierda a derecha, muy tenue.
+/// Vista aparte: cambia con cada avance de la reproducción.
+private struct DeckFill: View {
+    let deck: Deck
+    let color: Color
+
+    var body: some View {
+        let span = deck.endMark - deck.startMark
+        let fraction = deck.status.isSounding && span > 0 ? min(1, max(0, (deck.position - deck.startMark) / span)) : 0
+        GeometryReader { geo in
+            Rectangle().fill(color.opacity(0.10)).frame(width: geo.size.width * fraction)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
