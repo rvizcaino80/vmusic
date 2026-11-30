@@ -7,6 +7,9 @@ struct ProblemsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var links: [Int64: String] = [:]
     @State private var busy: Set<Int64> = []
+    /// El apartado de nombres propios está desplegado.
+    @State private var showNames = false
+    @State private var newName = ""
 
     private var missing: [Song] {
         model.library.songs.filter { model.library.missingFiles.contains($0.id) }
@@ -20,16 +23,18 @@ struct ProblemsPanel: View {
             PanelHeader(title: "Solución de problemas") {
                 Button("Comprobar de nuevo") { model.library.checkFiles() }
             }
-            if songs.isEmpty && untagged.isEmpty && titles.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
-                    Text("Todo está en orden").font(.gl(.title3).weight(.semibold))
-                    Text("Todas las canciones tienen su archivo de audio, al menos una etiqueta y el título bien escrito.").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                        if songs.isEmpty && untagged.isEmpty && titles.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
+                                Text("Todo está en orden").font(.gl(.title3).weight(.semibold))
+                                Text("Todas las canciones tienen su archivo de audio, al menos una etiqueta y el título bien escrito.")
+                                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                        }
                         if !songs.isEmpty {
                             Text(songs.count == 1 ? "1 canción no tiene su archivo de audio" : "\(songs.count) canciones no tienen su archivo de audio")
                                 .font(.gl(.title3).weight(.semibold))
@@ -43,9 +48,10 @@ struct ProblemsPanel: View {
                         if !titles.isEmpty {
                             titlesSection(titles).padding(.top, songs.isEmpty && untagged.isEmpty ? 0 : 12)
                         }
-                    }
-                    .padding(.bottom, 8)
+                        // Siempre disponible, aunque no queden títulos por corregir.
+                        namesSection.padding(.top, 12)
                 }
+                .padding(.bottom, 8)
             }
         }
         .padding(20)
@@ -203,6 +209,110 @@ struct ProblemsPanel: View {
                 .buttonStyle(.plain)
                 .tip("«\(word.text)» lleva mayúscula solo junto a «\(previous)». Clic para dejar de hacerlo.")
                 .accessibilityLabel("\(previous) \(word.text), nombre propio")
+        }
+    }
+
+    // MARK: - Nombres propios
+
+    /// Lista de lo que la app trata como nombre propio en los títulos, para verlo y cambiarlo sin
+    /// depender de que haya un título por corregir que lo use.
+    @ViewBuilder private var namesSection: some View {
+        let style = model.titleStyle
+        let songs = model.library.songs
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let total = style.manualWords.count + style.phrases.count + style.learnedWords.count
+        VStack(alignment: .leading, spacing: 12) {
+            Button { showNames.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: showNames ? "chevron.down" : "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.gray(0.5))
+                    Text("Nombres propios en los títulos").font(.gl(.title3).weight(.semibold)).foregroundStyle(Ink.gray(0.12))
+                    Text("\(total)").foregroundStyle(Ink.gray(0.5)).monospacedDigit()
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Nombres propios en los títulos, \(total)")
+            .accessibilityValue(showNames ? "Desplegado" : "Plegado")
+            if showNames {
+                Text("Estas palabras conservan la mayúscula en los títulos, al corregirlos y al descargar canciones nuevas. Clic en una para quitarla.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    InputField(placeholder: "Añadir: una palabra, o dos para un nombre compuesto", text: $newName, onSubmit: addName)
+                    Button("Añadir", action: addName).disabled(newName.trimmed.isEmpty)
+                    HelpIcon(text: "Una palabra («Kalalú») lleva mayúscula en cualquier título. Dos palabras («Pablo Pueblo») la llevan solo cuando van juntas, para apellidos que también son palabras corrientes.")
+                }
+                nameGroup("Marcados por ti", style.manualWords, empty: "Todavía no has marcado ninguno.") { style.setProper($0, false, songs: songs) }
+                nameGroup("De dos palabras", style.phrases, empty: "Ninguno.") { style.removePhrase($0, songs: songs) }
+                nameGroup("Aprendidos de tu biblioteca", style.learnedWords,
+                          empty: "Ninguno. La app los deduce de los títulos que ya están bien escritos.",
+                          help: "Palabras que aparecen con mayúscula en mitad de títulos que ya siguen el estilo. Si una no es nombre propio, quítala: pasa a «Nunca nombre propio».") {
+                    style.setProper($0, false, songs: songs)
+                }
+                if !style.commonWords.isEmpty {
+                    nameGroup("Nunca nombre propio", style.commonWords, empty: "",
+                              help: "Palabras que rechazaste como nombre propio. Si quitas una de aquí, vuelve a decidir la app según tu biblioteca.") {
+                        style.forgetCommon($0, songs: songs)
+                    }
+                }
+                if !style.ignored.isEmpty {
+                    Text("Títulos que dejaste así · \(style.ignored.count)").font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.gray(0.45))
+                    VStack(spacing: 0) {
+                        let entries = style.ignored.sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }
+                        ForEach(Array(entries.enumerated()), id: \.element.key) { index, entry in
+                            HStack(spacing: 10) {
+                                Text(entry.value).foregroundStyle(Ink.gray(0.12)).lineLimit(1)
+                                Spacer(minLength: 8)
+                                Button("Volver a revisar") { style.unignore(entry.key, songs: songs) }
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            if index < entries.count - 1 { Rectangle().fill(Ink.gray(0.88)).frame(height: 1) }
+                        }
+                    }
+                    .background(shape.fill(Ink.gray(1)))
+                    .overlay(shape.strokeBorder(Ink.gray(0.80), lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func nameGroup(_ title: String, _ words: [String], empty: String, help: String? = nil, remove: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("\(title) · \(words.count)").font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.gray(0.45)).monospacedDigit()
+                if let help { HelpIcon(text: help) }
+            }
+            if words.isEmpty {
+                Text(empty).font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+            } else {
+                FlowLayout(spacing: 6) {
+                    ForEach(words, id: \.self) { word in
+                        Button { remove(word) } label: {
+                            HStack(spacing: 5) {
+                                Text(word).lineLimit(1)
+                                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Ink.gray(0.5))
+                            }
+                            .font(.gl(.callout).weight(.medium))
+                            .foregroundStyle(Ink.gray(0.2))
+                            .padding(.horizontal, 10).frame(height: 26)
+                            .background(Capsule().fill(Ink.gray(0.94)))
+                            .overlay(Capsule().strokeBorder(Ink.gray(0.82), lineWidth: 1))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Quitar \(word)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func addName() {
+        guard !newName.trimmed.isEmpty else { return }
+        if model.titleStyle.add(newName, songs: model.library.songs) {
+            newName = ""
+        } else {
+            model.showToast("Escribe una palabra, o dos para un nombre compuesto", error: true)
         }
     }
 

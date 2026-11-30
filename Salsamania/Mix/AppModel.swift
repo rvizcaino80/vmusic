@@ -83,6 +83,10 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Canciones marcadas para eliminarse de la biblioteca en cuanto salgan de su deck
+    /// (al terminar de sonar o al descargarse). No se guarda: al cerrar la app se olvida.
+    private(set) var pendingDeletion: Set<Int64> = []
+    @ObservationIgnored private var deletionCheckScheduled = false
     /// Nombre del evento o de la sesión («Cumple de Jane»). Vacío si no se le ha puesto.
     /// Se conserva al cerrar la app y se borra al empezar una sesión nueva.
     var sessionName: String = UserDefaults.standard.string(forKey: "session.name") ?? "" {
@@ -138,7 +142,10 @@ final class AppModel {
         analyzer.model = self
         mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
 
-        mixer.onFinished = { [weak self] song in self?.recordHistory(song) }
+        mixer.onFinished = { [weak self] song in
+            self?.recordHistory(song)
+            self?.schedulePendingDeletions()
+        }
         mixer.onFirstPlay = { [weak self] song in
             guard let self else { return }
             if self.sessionStart == nil { self.sessionStart = Date() }
@@ -170,8 +177,12 @@ final class AppModel {
         mixer.onNowPlayingChanged = { [weak self] in
             self?.updateNowPlaying()
             self?.scheduleRefill()
+            self?.schedulePendingDeletions()
         }
-        mixer.onQueueChanged = { [weak self] in self?.scheduleRefill() }
+        mixer.onQueueChanged = { [weak self] in
+            self?.scheduleRefill()
+            self?.schedulePendingDeletions()
+        }
         library.onReload = { [weak self] in self?.scheduleTitleRefresh() }
         scheduleTitleRefresh()
         streamPreview.outputDeviceUID = { [settings] in settings.previewDeviceUID }
@@ -179,6 +190,7 @@ final class AppModel {
         continuous.onChange = { [weak self] in self?.scheduleRefill() }
         mixer.onDeckLoaded = { [weak self] deck in
             self?.scheduleRefill()
+            self?.schedulePendingDeletions()
             self?.resolveMissingCover(for: deck)
             if let song = deck.song, !AppModel.isTestRun { self?.analyzer.analyze(song) }
         }
@@ -428,6 +440,36 @@ final class AppModel {
             library.reload()
         } catch {
             report(error)
+        }
+    }
+
+    // MARK: - Eliminar al salir del deck
+
+    /// Marca o desmarca la canción de un deck para eliminarla de la biblioteca cuando salga de él.
+    func toggleDeleteAfterDeck(_ song: Song) {
+        if pendingDeletion.contains(song.id) {
+            pendingDeletion.remove(song.id)
+            showToast("«\(song.name)» ya no se eliminará")
+        } else {
+            pendingDeletion.insert(song.id)
+            showToast("«\(song.name)» se eliminará cuando salga del deck")
+        }
+    }
+
+    /// Los avisos del mezclador llegan mientras el deck todavía está cambiando: la comprobación se hace
+    /// en la siguiente vuelta del hilo principal, cuando la canción ya salió.
+    private func schedulePendingDeletions() {
+        guard !pendingDeletion.isEmpty, !deletionCheckScheduled else { return }
+        deletionCheckScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deletionCheckScheduled = false
+            for id in self.pendingDeletion where self.mixer.deck(holding: id) == nil {
+                self.pendingDeletion.remove(id)
+                guard let song = self.library.song(id) else { continue }
+                self.deleteSong(song)
+                if self.library.song(id) == nil { self.showToast("«\(song.name)» eliminada de la biblioteca") }
+            }
         }
     }
 

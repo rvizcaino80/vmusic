@@ -205,6 +205,53 @@ final class TitleStyle {
         refresh(songs: songs)
     }
 
+    // MARK: Listas para el apartado «Nombres propios»
+
+    /// Palabras marcadas a mano, con sus mayúsculas, en orden alfabético.
+    var manualWords: [String] { manual.filter { !$0.key.contains(" ") }.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } }
+    /// Nombres de dos palabras marcados a mano.
+    var phrases: [String] { manual.filter { $0.key.contains(" ") }.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } }
+    /// Deducidos de la biblioteca que siguen en vigor (ni rechazados ni marcados a mano).
+    var learnedWords: [String] {
+        learned.filter { !common.contains($0.key) && manual[$0.key] == nil }.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+    /// Palabras que el usuario marcó como comunes.
+    var commonWords: [String] { common.sorted() }
+
+    /// Añade a mano un nombre propio: una palabra, o dos para un nombre que solo vale con las dos juntas.
+    /// Devuelve false si el texto no sirve.
+    @discardableResult
+    func add(_ text: String, songs: [Song]) -> Bool {
+        let parts = text.split(separator: " ").map(String.init).filter { !TitleCase.key($0).isEmpty }
+        switch parts.count {
+        case 1: setProper(parts[0], true, songs: songs)
+        case 2: setPhrase(parts[0], parts[1], true, songs: songs)
+        default: return false
+        }
+        return true
+    }
+
+    /// Quita un nombre de dos palabras.
+    func removePhrase(_ phrase: String, songs: [Song]) {
+        let parts = phrase.split(separator: " ").map(String.init)
+        guard parts.count == 2 else { return }
+        setPhrase(parts[0], parts[1], false, songs: songs)
+    }
+
+    /// Una palabra marcada como común deja de estarlo: vuelve a decidir la biblioteca.
+    func forgetCommon(_ key: String, songs: [Song]) {
+        common.remove(key)
+        save()
+        refresh(songs: songs)
+    }
+
+    /// Un título que se dejó como estaba vuelve a evaluarse.
+    func unignore(_ id: String, songs: [Song]) {
+        ignored[id] = nil
+        save()
+        refresh(songs: songs)
+    }
+
     /// Deja un título como está: no vuelve a proponerse su corrección.
     func ignore(_ issue: Issue, songs: [Song]) {
         ignored[String(issue.id)] = issue.current

@@ -336,6 +336,8 @@ struct SettingsPanel: View {
                 Section("Datos") {
                     LabeledContent("Carpeta de música") { Text(Paths.musicDir.path).textSelection(.enabled).foregroundStyle(.secondary) }
                     LabeledContent("Canciones") { Text("\(model.library.songs.count)") }
+                    Button("Nombres propios en los títulos") { model.panel = .problems }
+                        .helpTip("Abre Solución de problemas, donde se ven y se cambian las palabras que conservan la mayúscula en los títulos")
                     Button("Mostrar carpeta de datos en Finder") { NSWorkspace.shared.open(Paths.appSupport) }
                 }
             }

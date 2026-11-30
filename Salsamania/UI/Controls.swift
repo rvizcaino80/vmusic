@@ -71,6 +71,7 @@ final class TooltipWindow {
     }
 
     func show(_ text: String, owner: UUID) {
+        watchInteractions()
         let panel = self.panel ?? makePanel()
         self.panel = panel
         self.owner = owner
@@ -103,12 +104,19 @@ final class TooltipWindow {
             context.duration = 0.12
             panel.animator().alphaValue = 1
         }
-        if monitor == nil {
-            // Cualquier clic, tecla o desplazamiento oculta la ayuda.
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
-                self?.hide()
-                return event
-            }
+    }
+
+    /// Cuenta los clics, teclas y desplazamientos. Una ayuda que estaba esperando para aparecer se
+    /// descarta si entretanto hubo alguno: así no sale encima del menú que acaba de abrirse con el clic.
+    private(set) var interactions = 0
+
+    /// Vigila desde el arranque cualquier clic, tecla o desplazamiento: oculta la ayuda visible y anula las pendientes.
+    func watchInteractions() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
+            self?.interactions += 1
+            self?.hide()
+            return event
         }
     }
 
@@ -147,7 +155,13 @@ private struct TipModifier: ViewModifier {
                     TooltipWindow.shared.hide(owner: id)
                     return
                 }
-                let work = DispatchWorkItem { TooltipWindow.shared.show(text, owner: id) }
+                TooltipWindow.shared.watchInteractions()
+                let seen = TooltipWindow.shared.interactions
+                let work = DispatchWorkItem {
+                    // Si se pulsó algo mientras esperaba (por ejemplo, el propio control), ya no se muestra.
+                    guard TooltipWindow.shared.interactions == seen else { return }
+                    TooltipWindow.shared.show(text, owner: id)
+                }
                 pending = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
             }

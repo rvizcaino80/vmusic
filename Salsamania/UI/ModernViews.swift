@@ -50,6 +50,7 @@ struct ModernDeckView: View {
     let deck: Deck
     let color: Color
     @Environment(AppModel.self) private var model
+    @State private var hovering = false
 
     private var statusText: String {
         switch deck.status {
@@ -98,6 +99,12 @@ struct ModernDeckView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                // Con Opción pulsada y el cursor sobre el deck aparece «Eliminar». Una vez marcada,
+                // el aviso se queda a la vista hasta que la canción sale del deck o se cancela.
+                if let song = deck.song {
+                    let marked = model.pendingDeletion.contains(song.id)
+                    if marked || (hovering && model.isOptionDown) { deleteButton(song, marked: marked) }
+                }
             }
             .frame(height: 30)
         }
@@ -108,6 +115,25 @@ struct ModernDeckView: View {
         // El deck que suena se distingue por el borde de su color.
         .background(ModernCard(line: sounding ? color : Ink.cardLine, lineWidth: sounding ? 1.5 : 1))
         .animation(.easeInOut(duration: 0.3), value: deck.status)
+        .onHover { hovering = $0 }
+    }
+
+    private func deleteButton(_ song: Song, marked: Bool) -> some View {
+        let red = Color(hex: Ink.windowDark ? 0xf87171 : 0xb91c1c)
+        return Button { model.toggleDeleteAfterDeck(song) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: marked ? "xmark" : "trash").font(.system(size: 11, weight: .semibold))
+                Text(marked ? "Se eliminará" : "Eliminar").font(.gl(.callout).weight(.medium))
+            }
+            .foregroundStyle(marked ? Color.white : red)
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(Capsule().fill(marked ? AnyShapeStyle(Color(hex: 0xb91c1c)) : AnyShapeStyle(red.opacity(0.14))))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(ModernPressStyle())
+        .tip(marked ? "Esta canción se eliminará de la biblioteca cuando salga del deck. Clic para cancelarlo."
+                    : "Eliminar esta canción de la biblioteca cuando termine de sonar o salga del deck. Su archivo va a la Papelera.")
+        .accessibilityLabel(marked ? "Cancelar la eliminación de \(song.name)" : "Eliminar \(song.name) al salir del deck")
     }
 
     @ViewBuilder private var title: some View {
