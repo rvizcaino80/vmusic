@@ -10,6 +10,10 @@ struct WavePanel: View {
     @State private var end = 0.0
     @State private var playhead = 0.0
     @State private var zoom = 0.0
+    /// Se está arrastrando el cursor de reproducción.
+    @State private var scrubbing = false
+    /// Al soltar el cursor hay que seguir reproduciendo desde ahí.
+    @State private var resumeAfterScrub = false
 
     private var song: Song? { model.library.song(songID) }
     private var preview: PreviewPlayer { model.audio.preview }
@@ -54,7 +58,7 @@ struct WavePanel: View {
                     Button("Cancelar") { model.closeDetail() }
                     Button("Guardar") { save() }.keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
                 }
-                Text("Arrastra las líneas rojas para mover el inicio y el fin. Haz clic en la onda para elegir desde dónde escuchar. Suena por el dispositivo secundario.")
+                Text("Arrastra los recuadros rojos de arriba para mover el inicio y el fin. Haz clic en la onda, o arrastra sobre ella, para mover el cursor de escucha. Suena por la salida secundaria.")
                     .font(.gl(.caption)).foregroundStyle(.secondary)
             } else {
                 Text("La canción ya no existe.").foregroundStyle(.secondary)
@@ -78,10 +82,20 @@ struct WavePanel: View {
                          color: model.theme.waveA, onSeek: nil)
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { value in
+                // Clic en cualquier punto de la onda: el cursor salta ahí. Arrastrar: el cursor sigue al puntero.
+                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                     guard scale > 0 else { return }
+                    if !scrubbing {
+                        scrubbing = true
+                        // Mientras se arrastra, la escucha se detiene; al soltar sigue desde el punto nuevo.
+                        resumeAfterScrub = isPlaying
+                        if isPlaying { preview.stop() }
+                    }
                     playhead = min(max(0, Double(value.location.x / scale)), duration)
-                    if isPlaying, let song { play(song) }
+                }.onEnded { _ in
+                    scrubbing = false
+                    if resumeAfterScrub, let song { play(song) }
+                    resumeAfterScrub = false
                 })
             marker("Inicio", at: start, scale: scale, height: height) { start = min(max(0, $0), end - 0.01) }
             marker("Fin", at: end, scale: scale, height: height) { end = max(min(duration, $0), start + 0.01) }
@@ -90,23 +104,26 @@ struct WavePanel: View {
         .coordinateSpace(name: "wave")
     }
 
+    /// Marca de inicio o de fin. Solo se arrastra desde el recuadro de arriba; la línea no responde al
+    /// puntero, así que un clic sobre ella mueve el cursor como en el resto de la onda.
     private func marker(_ label: String, at seconds: Double, scale: CGFloat, height: CGFloat, move: @escaping (Double) -> Void) -> some View {
         VStack(spacing: 0) {
             Text(label).font(.gl(.caption2).weight(.bold)).foregroundStyle(.white)
-                .padding(.horizontal, 5).padding(.vertical, 2)
-                .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 3))
-            Rectangle().fill(Color.red.opacity(0.85)).frame(width: 2)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Color.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 4))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { value in
+                    guard scale > 0 else { return }
+                    move(Double(value.location.x / scale))
+                })
+                .onHover { inside in
+                    if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                }
+                .accessibilityLabel("Marca de \(label.lowercased())")
+            Rectangle().fill(Color.red.opacity(0.85)).frame(width: 2).allowsHitTesting(false)
         }
         .frame(width: 64, height: height)
-        .contentShape(Rectangle())
         .offset(x: CGFloat(seconds) * scale - 32)
-        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { value in
-            guard scale > 0 else { return }
-            move(Double(value.location.x / scale))
-        })
-        .onHover { inside in
-            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-        }
     }
 
     private func load() {

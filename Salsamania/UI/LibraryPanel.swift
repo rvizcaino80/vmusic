@@ -168,7 +168,7 @@ struct LibraryPanel: View {
                                 LibraryRow(song: song, selected: selection.contains(song.id), missing: missing.contains(song.id), model: model,
                                            onClick: { click(song.id, in: songs) }, onOpen: { model.panel = .edit(song.id) })
                                     .draggable(dragPayload(for: song))
-                                    .contextMenu { contextMenu(ids: selection.contains(song.id) ? selection : [song.id], songs: songs) }
+                                    .nativeContextMenu { menuEntries(ids: selection.contains(song.id) ? selection : [song.id], songs: songs) }
                             }
                         }
                     }
@@ -225,45 +225,38 @@ struct LibraryPanel: View {
         anchor = id
     }
 
-    @ViewBuilder private func contextMenu(ids: Set<Song.ID>, songs: [Song]) -> some View {
+    /// Entradas del menú contextual de una fila (o de la selección, si la fila pertenece a ella).
+    private func menuEntries(ids: Set<Song.ID>, songs: [Song]) -> [MenuEntry] {
         let chosen = songs.filter { ids.contains($0.id) }
-        if !chosen.isEmpty {
-            Button("Agregar al comienzo de la cola") {
+        guard !chosen.isEmpty else { return [] }
+        var entries: [MenuEntry] = [
+            .action("Agregar al comienzo de la cola") {
                 model.mixer.add(chosen, mode: .prepend)
                 model.panel = nil
-            }
-            Button("Agregar al final de la cola") {
+            },
+            .action("Agregar al final de la cola") {
                 model.mixer.add(chosen, mode: .append)
                 model.panel = nil
-            }
-            Menu("Agregar a playlist") {
-                ForEach(model.playlists) { playlist in
-                    Button("\(playlist.name) (\(playlist.songCount))") { model.addToPlaylist(playlist, songIDs: chosen.map(\.id)) }
-                }
-                if !model.playlists.isEmpty { Divider() }
-                Button("Crear nueva playlist") {
-                    let ids = chosen.map(\.id)
-                    model.prompt(title: "Crear nueva playlist", placeholder: "Nombre", initial: AppModel.defaultPlaylistName(), confirm: "Crear") { name in
-                        _ = model.savePlaylist(name: name, songIDs: ids, message: "Playlist creada")
-                    }
-                }
-            }
-            if chosen.count > 1 {
-                Divider()
-                Button("Editar \(chosen.count) canciones") { model.panel = .batch(chosen.map(\.id)) }
-            }
-            if chosen.count == 1, let song = chosen.first {
-                Divider()
-                Button("Cargar en deck A") { model.mixer.load(song, into: model.audio.deckA) }.disabled(!model.mixer.canLoad(into: model.audio.deckA))
-                Button("Cargar en deck B") { model.mixer.load(song, into: model.audio.deckB) }.disabled(!model.mixer.canLoad(into: model.audio.deckB))
-                Divider()
-                Button("Info") { model.panel = .edit(song.id) }
-                Button("Editar marcas en la onda") { model.panel = .wave(song.id) }
-                Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([song.fileURL]) }
-                Divider()
-                Button("Eliminar", role: .destructive) { confirmDelete(song) }
-            }
+            },
+            model.playlistMenu(songIDs: chosen.map(\.id)),
+        ]
+        if chosen.count > 1 {
+            entries += [.divider, .action("Editar \(chosen.count) canciones") { model.panel = .batch(chosen.map(\.id)) }]
         }
+        if chosen.count == 1, let song = chosen.first {
+            entries += [
+                .divider,
+                .action("Cargar en deck A", enabled: model.mixer.canLoad(into: model.audio.deckA)) { model.mixer.load(song, into: model.audio.deckA) },
+                .action("Cargar en deck B", enabled: model.mixer.canLoad(into: model.audio.deckB)) { model.mixer.load(song, into: model.audio.deckB) },
+                .divider,
+                .action("Info") { model.panel = .edit(song.id) },
+                .action("Editar marcas en la onda") { model.panel = .wave(song.id) },
+                .action("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([song.fileURL]) },
+                .divider,
+                .action("Eliminar") { confirmDelete(song) },
+            ]
+        }
+        return entries
     }
 }
 

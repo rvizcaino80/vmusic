@@ -340,9 +340,16 @@ private struct QueueRow: View {
                 dragging = false
                 collapseOnRelease = false
             })
-        .contextMenu {
-            Button("Información de la canción") { model.panel = .edit(entry.song.id) }
-            Button("Mostrar en la biblioteca") { model.revealInLibrary(entry.song) }
+        .nativeContextMenu {
+            // Si la fila está en la selección, «Agregar a playlist» actúa sobre todas las seleccionadas.
+            let mixer = model.mixer
+            let chosen = selected ? mixer.queue.filter { mixer.selection.contains($0.id) }.map(\.song.id) : [entry.song.id]
+            return [
+                .action("Información de la canción") { model.panel = .edit(entry.song.id) },
+                .action("Mostrar en la biblioteca") { model.revealInLibrary(entry.song) },
+                .divider,
+                model.playlistMenu(songIDs: chosen),
+            ]
         }
         .id(entry.id)
         .accessibilityElement(children: .ignore)
