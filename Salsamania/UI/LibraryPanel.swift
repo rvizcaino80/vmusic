@@ -161,18 +161,32 @@ struct LibraryPanel: View {
                 Text("Ninguna canción coincide con los filtros").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(songs) { song in
-                            LibraryRow(song: song, selected: selection.contains(song.id), missing: missing.contains(song.id), model: model,
-                                       onClick: { click(song.id, in: songs) }, onOpen: { model.panel = .edit(song.id) })
-                                .draggable(dragPayload(for: song))
-                                .contextMenu { contextMenu(ids: selection.contains(song.id) ? selection : [song.id], songs: songs) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(songs) { song in
+                                LibraryRow(song: song, selected: selection.contains(song.id), missing: missing.contains(song.id), model: model,
+                                           onClick: { click(song.id, in: songs) }, onOpen: { model.panel = .edit(song.id) })
+                                    .draggable(dragPayload(for: song))
+                                    .contextMenu { contextMenu(ids: selection.contains(song.id) ? selection : [song.id], songs: songs) }
+                            }
                         }
                     }
+                    // «Mostrar en la biblioteca» desde la cola: selecciona la canción y la deja a la vista.
+                    .onAppear { reveal(with: proxy) }
+                    .onChange(of: model.libraryReveal) { _, _ in reveal(with: proxy) }
                 }
             }
         }
+    }
+
+    private func reveal(with proxy: ScrollViewProxy) {
+        guard let id = model.libraryReveal else { return }
+        model.libraryReveal = nil
+        selection = [id]
+        anchor = id
+        // Un instante después: la lista tiene que haberse dibujado con los filtros ya aplicados.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(id, anchor: .center) }
     }
 
     private func header(_ title: String, _ sort: SongSort, trailing: Bool = false) -> some View {

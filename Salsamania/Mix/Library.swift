@@ -191,6 +191,13 @@ final class Library {
         search = ""
     }
 
+    /// Quita todos los filtros, incluidas las etiquetas excluidas en Ajustes, para que se vea cualquier canción.
+    func showEverything() {
+        deselectedArtists = []
+        deselectedTags = []
+        search = ""
+    }
+
     /// Doble Esc: restablece todos los filtros.
     func resetFilters() {
         deselectedArtists = []

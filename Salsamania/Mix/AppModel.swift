@@ -80,6 +80,8 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Canción que la biblioteca debe seleccionar y dejar a la vista al abrirse (nil si no hay ninguna pendiente).
+    var libraryReveal: Int64?
     /// Música continua: ajustes y tanda en curso.
     let continuous = ContinuousPlay()
     @ObservationIgnored private var refillScheduled = false
@@ -428,6 +430,14 @@ final class AppModel {
                   CoverStore.shared.save(data: cover.data, ytid: song.ytid, ext: cover.ext) else { return }
             deck.refreshCover()
         }
+    }
+
+    /// Abre la biblioteca con la canción seleccionada y a la vista. Si los filtros activos la ocultan, se quitan.
+    func revealInLibrary(_ song: Song) {
+        guard library.song(song.id) != nil else { return }
+        if !library.filtered.contains(where: { $0.id == song.id }) { library.showEverything() }
+        libraryReveal = song.id
+        panel = .library
     }
 
     // MARK: - Música continua

@@ -375,6 +375,10 @@ private struct QueueRow: View {
                 dragging = false
                 collapseOnRelease = false
             })
+        .contextMenu {
+            Button("Información de la canción") { model.panel = .edit(entry.song.id) }
+            Button("Mostrar en la biblioteca") { model.revealInLibrary(entry.song) }
+        }
         .id(entry.id)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(index + 1). \(entry.song.name), \(entry.song.artistsJoined)")
