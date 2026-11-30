@@ -292,9 +292,10 @@ private struct LibraryRow: View {
                     Image(systemName: "doc.text").foregroundStyle(.secondary).tip(song.note ?? "")
                 }
                 if song.isRecent {
-                    Text("Reciente").fontWeight(.semibold)
+                    // Amarillo limón sólido con texto oscuro: resalta igual en el esquema oscuro y en el claro.
+                    Text("Reciente").fontWeight(.semibold).foregroundStyle(Color(hex: 0x1c1d05))
                         .padding(.horizontal, 7).padding(.vertical, 1)
-                        .background(Color.yellow.opacity(0.35), in: Capsule())
+                        .background(Color(hex: 0xe8f53b), in: Capsule())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -7,6 +7,18 @@ struct SalsamaniaApp: App {
     @State private var startupError: String?
     @StateObject private var updater = Updater.shared
 
+    init() {
+        // Los menús y controles del sistema usan el color de acento que el usuario eligió en macOS
+        // (rosado, verde…), que no combina con la app. Estas dos claves, guardadas solo en las
+        // preferencias de Salsamanía, hacen que aquí se use siempre el azul. No cambian nada del sistema.
+        // Si el sistema ya había leído el acento al llegar aquí, el cambio se ve desde el siguiente arranque.
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "AppleAccentColor") as? Int != 4 {
+            defaults.set(4, forKey: "AppleAccentColor")
+            defaults.set("0.698039 0.843137 1.000000 Blue", forKey: "AppleHighlightColor")
+        }
+    }
+
     var body: some Scene {
         Window("Salsamanía", id: "main") {
             Group {

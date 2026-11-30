@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Automatizaciones: funciones que arman o deciden cosas por el usuario.
-/// Dos grupos: Sets y Música continua (con sus ambientes y Automix).
+/// Dos grupos: Sets y Ambientes. La música continua y Automix se manejan desde la ventana principal.
 struct AutomationsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var group = UserDefaults.standard.string(forKey: "automations.group") ?? "sets"
@@ -12,7 +12,7 @@ struct AutomationsPanel: View {
                 ButtonGroup {
                     Button { group = "sets" } label: { TabLabel("Sets", selected: group != "continuous") }
                     GroupDivider()
-                    Button { group = "continuous" } label: { TabLabel("Música continua", selected: group == "continuous") }
+                    Button { group = "continuous" } label: { TabLabel("Ambientes", selected: group == "continuous") }
                 }
             }
             if group == "continuous" {
@@ -26,10 +26,10 @@ struct AutomationsPanel: View {
     }
 }
 
-// MARK: - Música continua
+// MARK: - Ambientes
 
-/// Música continua en un solo lugar: activarla, elegir el ambiente (el elegido es el que suena),
-/// editar las canciones por tanda de cada género de ese ambiente y lanzar Automix.
+/// Editor de ambientes: elegir uno (el elegido es el que usan la música continua y Automix), crear,
+/// renombrar o eliminar, y definir las canciones por tanda de cada género.
 private struct ContinuousView: View {
     let model: AppModel
 
@@ -42,16 +42,13 @@ private struct ContinuousView: View {
         let weights = model.weights(of: ambience)
         let total = weights.values.reduce(0, +)
         VStack(alignment: .leading, spacing: 12) {
-            Text("Cuando la cola se vacía mientras suena música, la app añade \(ContinuousMix.batch) canciones para que no se acabe. Las elige por tandas de un mismo género, según el ambiente, sin repetir lo que ya sonó en la sesión.")
+            Text("Un ambiente decide qué géneros suenan y cuántas canciones seguidas de cada uno. Lo usan la música continua y Automix, que se activan desde la ventana principal.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
-                Toggle("Música continua", isOn: Bindable(continuous).enabled)
-                    .toggleStyle(CheckToggleStyle())
-                    .helpTip("También está en la ventana principal, junto a Autopausa. Con Autopausa activa, la música se detiene igual al terminar la canción.")
                 HStack(spacing: 10) {
                     Text("Ambiente")
                     InputPicker(options: continuous.ambiences.map { ($0.id, $0.name) }, selection: Bindable(continuous).activeID)
-                    HelpIcon(text: "Un ambiente decide qué géneros suenan y cuántas canciones seguidas de cada uno. El elegido aquí es el que usa la música continua; si lo cambias a mitad de sesión, las siguientes tandas ya salen del nuevo.")
+                    HelpIcon(text: "El ambiente elegido aquí es el que está en uso. Si lo cambias a mitad de sesión, las siguientes tandas de la música continua ya salen del nuevo.")
                     Spacer()
                 }
                 HStack(spacing: 8) {
@@ -84,12 +81,6 @@ private struct ContinuousView: View {
                         row(tag, weight: weights[tag.id] ?? 0, songs: counts[tag.id] ?? 0, total: total, ambience: ambience)
                     }
                 }
-            }
-            HStack(spacing: 8) {
-                Spacer()
-                Button("Iniciar Automix") { model.automix(continuous.activeID) }
-                    .buttonStyle(PanelButtonStyle(primary: true))
-                    .helpTip("Empieza una sesión nueva con el ambiente «\(ambience.name)»: vacía los decks y la cola, activa la música continua y la pone a sonar. Pide confirmación.")
             }
         }
     }
