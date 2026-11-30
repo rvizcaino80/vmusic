@@ -88,21 +88,39 @@ struct ProblemsPanel: View {
 
     // MARK: - Títulos
 
-    /// Palabras de un título que cambian con la corrección y las que se conservan por ser nombre propio.
-    private func words(_ issue: TitleStyle.Issue) -> (lowered: [String], kept: [String]) {
+    /// Palabra de un título que se puede marcar o desmarcar como nombre propio.
+    private struct Word: Identifiable {
+        enum Kind {
+            /// Pierde la mayúscula con la corrección. `previous` es la palabra que la precede.
+            case lowered(previous: String)
+            /// Conserva la mayúscula por ser nombre propio en cualquier título.
+            case proper
+            /// Conserva la mayúscula solo por ir junto a `previous`.
+            case phrase(previous: String)
+        }
+
+        let id: Int
+        let text: String
+        let kind: Kind
+    }
+
+    private func words(_ issue: TitleStyle.Issue) -> [Word] {
         let before = issue.current.split(separator: " ").map(String.init), after = issue.proposed.split(separator: " ").map(String.init)
-        guard before.count == after.count else { return ([], []) }
-        var lowered: [String] = [], kept: [String] = []
+        guard before.count == after.count else { return [] }
+        var result: [Word] = []
         for (index, word) in after.enumerated() where index > 0 {
             let middle = String(TitleCase.core(word))
             guard middle.contains(where: \.isLetter) else { continue }
-            if model.titleStyle.isProper(word) {
-                kept.append(middle)
+            let previous = String(TitleCase.core(after[index - 1]))
+            if model.titleStyle.hasPhrase(previous, word) {
+                result.append(Word(id: index, text: middle, kind: .phrase(previous: previous)))
+            } else if model.titleStyle.isProper(word) {
+                result.append(Word(id: index, text: middle, kind: .proper))
             } else if before[index] != word, middle == middle.lowercased() {
-                lowered.append(String(TitleCase.core(before[index])))
+                result.append(Word(id: index, text: String(TitleCase.core(before[index])), kind: .lowered(previous: String(TitleCase.core(before[index - 1])))))
             }
         }
-        return (lowered, kept)
+        return result
     }
 
     @ViewBuilder private func titlesSection(_ issues: [TitleStyle.Issue]) -> some View {
@@ -117,7 +135,7 @@ struct ProblemsPanel: View {
             }
             .buttonStyle(PanelButtonStyle(primary: true))
         }
-        Text("Los títulos llevan mayúscula solo al principio, salvo los nombres propios. Si una palabra es un nombre propio, márcala: la app lo recuerda para todos los títulos y para las próximas descargas. Los que ya tienes bien escritos le sirven de ejemplo.")
+        Text("Los títulos llevan mayúscula solo al principio, salvo los nombres propios. Si una palabra es un nombre propio, márcala: la app lo recuerda para todos los títulos y para las próximas descargas. Si solo lo es junto a otra palabra («Pablo Pueblo», pero «Calma pueblo»), elige esa opción en su menú. Los que ya tienes bien escritos le sirven de ejemplo.")
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         LazyVStack(spacing: 0) {
             ForEach(Array(issues.enumerated()), id: \.element.id) { index, issue in
@@ -126,19 +144,16 @@ struct ProblemsPanel: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(issue.proposed).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(0.12))
                         Text("Ahora: \(issue.current)").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
-                        if !parts.lowered.isEmpty || !parts.kept.isEmpty {
+                        if !parts.isEmpty {
                             FlowLayout(spacing: 6) {
-                                ForEach(parts.lowered, id: \.self) { word in
-                                    chip(word, proper: false) { model.titleStyle.setProper(word, true, songs: model.library.songs) }
-                                }
-                                ForEach(parts.kept, id: \.self) { word in
-                                    chip(word, proper: true) { model.titleStyle.setProper(word, false, songs: model.library.songs) }
-                                }
+                                ForEach(parts) { word in chip(word) }
                             }
                             .padding(.top, 2)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Dejar así") { model.titleStyle.ignore(issue, songs: model.library.songs) }
+                        .tip("Conserva este título tal como está y no vuelve a proponerlo")
                     Button("Corregir") { model.fixTitles([issue.id]) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -149,23 +164,46 @@ struct ProblemsPanel: View {
         .overlay(shape.strokeBorder(Ink.gray(0.80), lineWidth: 1))
     }
 
-    /// Palabra que se puede marcar o desmarcar como nombre propio.
-    private func chip(_ word: String, proper: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: proper ? "checkmark" : "plus").font(.system(size: 9, weight: .bold))
-                Text(word).lineLimit(1)
-            }
-            .font(.gl(.callout).weight(.medium))
-            .foregroundStyle(proper ? Ink.onAccent : Ink.gray(0.25))
-            .padding(.horizontal, 9).frame(height: 24)
-            .background(Capsule().fill(proper ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.94))))
-            .overlay(Capsule().strokeBorder(proper ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Ink.gray(0.82)), lineWidth: 1))
-            .contentShape(Capsule())
+    private func chipLabel(_ text: String, marked: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: marked ? "checkmark" : "plus").font(.system(size: 9, weight: .bold))
+            Text(text).lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .tip(proper ? "«\(word)» se trata como nombre propio. Clic para dejar de hacerlo." : "Marcar «\(word)» como nombre propio: conserva la mayúscula en todos los títulos")
-        .accessibilityLabel(proper ? "\(word), nombre propio" : "Marcar \(word) como nombre propio")
+        .font(.gl(.callout).weight(.medium))
+        .foregroundStyle(marked ? Ink.onAccent : Ink.gray(0.25))
+        .padding(.horizontal, 9).frame(height: 24)
+        .background(Capsule().fill(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.94))))
+        .overlay(Capsule().strokeBorder(marked ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Ink.gray(0.82)), lineWidth: 1))
+        .contentShape(Capsule())
+    }
+
+    /// Pastilla de una palabra. Sin marcar, abre un menú para elegir si es nombre propio siempre o solo
+    /// junto a la palabra anterior; marcada, un clic la desmarca.
+    @ViewBuilder private func chip(_ word: Word) -> some View {
+        let style = model.titleStyle
+        let songs = model.library.songs
+        switch word.kind {
+        case .lowered(let previous):
+            Menu {
+                Button("«\(word.text)» es nombre propio siempre") { style.setProper(word.text, true, songs: songs) }
+                Button("Solo en «\(previous) \(word.text)»") { style.setPhrase(previous, word.text, true, songs: songs) }
+            } label: {
+                chipLabel(word.text, marked: false)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .tip("Marcar «\(word.text)» como nombre propio: siempre, o solo cuando va junto a «\(previous)»")
+            .accessibilityLabel("Marcar \(word.text) como nombre propio")
+        case .proper:
+            Button { style.setProper(word.text, false, songs: songs) } label: { chipLabel(word.text, marked: true) }
+                .buttonStyle(.plain)
+                .tip("«\(word.text)» se trata como nombre propio en todos los títulos. Clic para dejar de hacerlo.")
+                .accessibilityLabel("\(word.text), nombre propio")
+        case .phrase(let previous):
+            Button { style.setPhrase(previous, word.text, false, songs: songs) } label: { chipLabel("\(previous) \(word.text)", marked: true) }
+                .buttonStyle(.plain)
+                .tip("«\(word.text)» lleva mayúscula solo junto a «\(previous)». Clic para dejar de hacerlo.")
+                .accessibilityLabel("\(previous) \(word.text), nombre propio")
+        }
     }
 
     // MARK: - Sin archivo

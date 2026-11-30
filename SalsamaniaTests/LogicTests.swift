@@ -294,6 +294,15 @@ final class MixLogicTests: XCTestCase {
         XCTAssertEqual(TitleCase.format("El hijo de Juan Gonzalez", proper: proper), "El hijo de Juan Gonzalez")
     }
 
+    func testTitleStyleHandlesAmbiguousWordsWithPhrases() {
+        // «Pueblo» solo es nombre propio junto a «Pablo».
+        let proper = ["pablo pueblo": "Pablo Pueblo"]
+        XCTAssertEqual(TitleCase.format("Pablo Pueblo", proper: proper), "Pablo Pueblo")
+        XCTAssertEqual(TitleCase.format("La Historia De Pablo Pueblo", proper: proper), "La historia de Pablo Pueblo")
+        XCTAssertEqual(TitleCase.format("Calma Pueblo", proper: proper), "Calma pueblo")
+        XCTAssertEqual(TitleCase.format("Pueblo Latino", proper: proper), "Pueblo latino")
+    }
+
     func testTitleStyleLearnsFromGoodTitles() {
         let learned = TitleCase.learn(from: ["Madame Kalalú se fue", "Todas Las Palabras Con Mayúscula", "Cali pachanguero", "La murga de Panamá"])
         // Solo aprende de títulos donde otras palabras van en minúscula.

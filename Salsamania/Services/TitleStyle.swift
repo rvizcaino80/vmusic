@@ -53,19 +53,31 @@ enum TitleCase {
     }
 
     /// Devuelve el título con el estilo de la app.
-    /// - `proper`: nombres propios por clave, con sus mayúsculas («kalalu» → «Kalalú»).
+    /// - `proper`: nombres propios por clave, con sus mayúsculas («kalalu» → «Kalalú»). Una clave con
+    ///   espacios es un nombre de varias palabras («pablo pueblo» → «Pablo Pueblo»): solo vale cuando
+    ///   aparecen juntas, así «pueblo» puede seguir en minúscula en los demás títulos.
     static func format(_ title: String, proper: [String: String]) -> String {
         let words = title.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         // Título escrito entero en mayúsculas («CALI PACHANGUERO»). Una sola palabra corta en mayúsculas
         // se toma como sigla («ABCD», «LEB») y se deja como está.
         let lettered = words.filter { !key($0).isEmpty }
         let shouting = isAllCaps(title) && (lettered.count >= 2 || title.filter(\.isLetter).count > 4)
+        // Primero los nombres de varias palabras: fijan las mayúsculas de cada palabra que ocupan.
+        let keys = words.map(key)
+        var fixed: [Int: String] = [:]
+        for (phrase, pattern) in proper where phrase.contains(" ") {
+            let parts = phrase.split(separator: " ").map(String.init), shapes = pattern.split(separator: " ").map(String.init)
+            guard parts.count == shapes.count, parts.count <= keys.count else { continue }
+            for start in 0...(keys.count - parts.count) where Array(keys[start..<(start + parts.count)]) == parts {
+                for offset in parts.indices { fixed[start + offset] = shapes[offset] }
+            }
+        }
         var first = true
-        return words.map { word -> String in
-            let k = key(word)
+        return words.enumerated().map { index, word -> String in
+            let k = keys[index]
             guard !k.isEmpty else { return word }
             defer { first = false }
-            if let pattern = proper[k] { return replacingCore(of: word) { applyingCase(of: pattern, to: $0) } }
+            if let pattern = fixed[index] ?? proper[k] { return replacingCore(of: word) { applyingCase(of: pattern, to: $0) } }
             // Las siglas se respetan, salvo que el título entero venga en mayúsculas.
             if !shouting, isAcronym(word) { return word }
             return replacingCore(of: word) { first ? capitalized($0) : $0.lowercased() }
@@ -106,11 +118,14 @@ final class TitleStyle {
 
     private static let properKey = "titles.proper"
     private static let commonKey = "titles.common"
+    private static let ignoredKey = "titles.ignored"
 
     /// Nombres propios marcados a mano (clave → forma con mayúsculas).
     private(set) var manual: [String: String]
     /// Palabras que el usuario marcó como comunes, aunque la biblioteca sugiera lo contrario.
     private(set) var common: Set<String>
+    /// Títulos que el usuario decidió dejar como están (id de la canción → título en ese momento).
+    private(set) var ignored: [String: String]
     /// Nombres propios deducidos de los títulos que ya están bien escritos.
     private(set) var learned: [String: String] = [:]
     /// Canciones cuyo título cambiaría al aplicar el estilo.
@@ -120,6 +135,7 @@ final class TitleStyle {
         let defaults = UserDefaults.standard
         manual = defaults.dictionary(forKey: Self.properKey) as? [String: String] ?? [:]
         common = Set(defaults.stringArray(forKey: Self.commonKey) ?? [])
+        ignored = defaults.dictionary(forKey: Self.ignoredKey) as? [String: String] ?? [:]
     }
 
     /// Nombres propios en vigor: los deducidos, menos los marcados como comunes, más los marcados a mano.
@@ -138,6 +154,8 @@ final class TitleStyle {
         learned = TitleCase.learn(from: songs.map(\.name))
         let dictionary = proper
         issues = songs.compactMap { song in
+            // Los que se decidió dejar como están no vuelven a salir, salvo que el título cambie.
+            if ignored[String(song.id)] == song.name { return nil }
             let proposed = TitleCase.format(song.name.trimmed, proper: dictionary)
             return proposed == song.name ? nil : Issue(id: song.id, current: song.name, proposed: proposed)
         }
@@ -156,8 +174,41 @@ final class TitleStyle {
             manual[key] = nil
             common.insert(key)
         }
+        save()
+        refresh(songs: songs)
+    }
+
+    private func save() {
         UserDefaults.standard.set(manual, forKey: Self.properKey)
         UserDefaults.standard.set(Array(common), forKey: Self.commonKey)
+        UserDefaults.standard.set(ignored, forKey: Self.ignoredKey)
+    }
+
+    private static func capital(_ word: String) -> String {
+        let middle = String(TitleCase.core(word))
+        return middle == middle.lowercased() ? middle.prefix(1).uppercased() + middle.dropFirst() : middle
+    }
+
+    /// Clave del nombre formado por dos palabras seguidas.
+    static func phraseKey(_ first: String, _ second: String) -> String { TitleCase.key(first) + " " + TitleCase.key(second) }
+
+    /// Hay un nombre de dos palabras guardado para ese par («Pablo Pueblo»).
+    func hasPhrase(_ first: String, _ second: String) -> Bool { manual[Self.phraseKey(first, second)] != nil }
+
+    /// Marca dos palabras seguidas como un nombre propio: la segunda solo lleva mayúscula junto a la primera.
+    /// Sirve para palabras que a veces son apellido y a veces no («Pablo Pueblo» frente a «Calma pueblo»).
+    func setPhrase(_ first: String, _ second: String, _ value: Bool, songs: [Song]) {
+        let key = Self.phraseKey(first, second)
+        guard !TitleCase.key(first).isEmpty, !TitleCase.key(second).isEmpty else { return }
+        manual[key] = value ? Self.capital(first) + " " + Self.capital(second) : nil
+        save()
+        refresh(songs: songs)
+    }
+
+    /// Deja un título como está: no vuelve a proponerse su corrección.
+    func ignore(_ issue: Issue, songs: [Song]) {
+        ignored[String(issue.id)] = issue.current
+        save()
         refresh(songs: songs)
     }
 }
