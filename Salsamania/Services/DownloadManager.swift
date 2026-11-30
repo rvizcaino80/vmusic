@@ -270,7 +270,9 @@ final class DownloadManager {
               host.hasSuffix("youtube.com") || host.hasSuffix("youtu.be"),
               let list = components.queryItems?.first(where: { $0.name == "list" })?.value, !list.isEmpty else { return nil }
         // Las listas "RD…" son mezclas automáticas de YouTube: no tienen contenido fijo que descargar.
-        return list.hasPrefix("RD") ? nil : list
+        // La excepción son las "RDCLAK…", que son las playlists que publica YouTube Music y sí son fijas.
+        if list.hasPrefix("RD") && !list.hasPrefix("RDCLAK") { return nil }
+        return list
     }
 
     /// Interpreta la salida JSON de `yt-dlp --flat-playlist --dump-single-json`.

@@ -312,6 +312,17 @@ final class MixLogicTests: XCTestCase {
         XCTAssertNil(learned["pachanguero"])
     }
 
+    func testPlaylistLinksAcceptCuratedYouTubeMusicLists() {
+        // Playlists normales y álbumes.
+        XCTAssertEqual(DownloadManager.playlistID(from: "https://music.youtube.com/playlist?list=PL1234567890"), "PL1234567890")
+        XCTAssertEqual(DownloadManager.playlistID(from: "https://music.youtube.com/playlist?list=OLAK5uy_abc"), "OLAK5uy_abc")
+        // Las que publica YouTube Music empiezan por RDCLAK y tienen contenido fijo.
+        XCTAssertEqual(DownloadManager.playlistID(from: "https://music.youtube.com/playlist?list=RDCLAK5uy_abc"), "RDCLAK5uy_abc")
+        // Las mezclas automáticas no se pueden descargar como lista.
+        XCTAssertNil(DownloadManager.playlistID(from: "https://www.youtube.com/watch?v=abcdefghijk&list=RDabcdefghijk"))
+        XCTAssertNil(DownloadManager.playlistID(from: "https://music.youtube.com/watch?v=abcdefghijk&list=RDAMVMabcdefghijk"))
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.
