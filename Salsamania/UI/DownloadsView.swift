@@ -114,7 +114,9 @@ struct DownloadsListView: View {
 
     private func entries(_ groups: [(String, [DownloadTask])]) -> [Entry] {
         groups.filter { !$0.1.isEmpty }.flatMap { title, tasks in
-            [Entry(id: "grupo-\(title)", kind: .header(title, tasks.count))] + tasks.map { Entry(id: $0.id.uuidString, kind: .task($0)) }
+            // El identificador de la fila incluye el grupo: cuando una descarga cambia de estado, su fila se
+            // crea de nuevo en vez de reutilizar la anterior, que se quedaba mostrando el estado viejo.
+            [Entry(id: "grupo-\(title)", kind: .header(title, tasks.count))] + tasks.map { Entry(id: "\(title)-\($0.id.uuidString)", kind: .task($0)) }
         }
     }
 

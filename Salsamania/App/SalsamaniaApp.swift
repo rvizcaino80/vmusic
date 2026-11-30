@@ -85,6 +85,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// Con descargas en curso se pregunta antes de cerrar: al salir se pierden la que está a medias y las que esperan.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.downloads.activeCount > 0 else { return .terminateNow }
+        let count = model.downloads.activeCount
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = count == 1 ? "Hay 1 descarga en curso" : "Hay \(count) descargas en curso"
+        alert.informativeText = "Si cierras Salsamanía ahora, se pierden la que está a medias y las que esperan. Las canciones ya descargadas se conservan."
+        alert.addButton(withTitle: "Seguir descargando")
+        alert.addButton(withTitle: "Cerrar de todos modos")
+        // El primer botón (el que responde a Intro) es el que no pierde nada.
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         model?.db.backup()
     }
