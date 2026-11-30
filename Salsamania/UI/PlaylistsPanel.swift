@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Playlists guardadas. El armado de sets está en el panel Automatizaciones.
+/// Playlists guardadas. El armado de secuencias está en el panel Automatizaciones.
 struct PlaylistsPanel: View {
     @Environment(AppModel.self) private var model
 
@@ -48,7 +48,7 @@ private struct SavedPlaylistsView: View {
                 VStack(spacing: 8) {
                     Image("IconPlaylist").resizable().scaledToFit().frame(width: 40, height: 40).foregroundStyle(Ink.gray(0.75))
                     Text("Todavía no hay playlists").font(.gl(.title3).weight(.semibold))
-                    Text("Crea una nueva, guarda la cola actual o arma un set por bloques en la otra pestaña.")
+                    Text("Crea una nueva, guarda la cola actual o arma una secuencia por bloques en Automatizaciones.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

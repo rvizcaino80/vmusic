@@ -1,6 +1,6 @@
 import Foundation
 
-/// Arma una lista de canciones por bloques: cada bloque es una etiqueta y un tamaño objetivo,
+/// Secuencias (en el código, «set»): arma una lista de canciones por bloques: cada bloque es una etiqueta y un tamaño objetivo,
 /// en cantidad de canciones o en minutos.
 enum SetBuilder {
     struct Block: Identifiable, Equatable {

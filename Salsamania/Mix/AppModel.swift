@@ -551,7 +551,7 @@ final class AppModel {
     /// El historial, las playlists y los ajustes no se tocan. Con `songs`, la sesión nueva empieza
     /// con esas canciones cargadas (las dos primeras en los decks), sin arrancar la música.
     func newSession(with songs: [Song] = []) {
-        let loads = songs.isEmpty ? "" : " Después se cargan las \(songs.count) canciones del set."
+        let loads = songs.isEmpty ? "" : " Después se cargan las \(songs.count) canciones de la secuencia."
         confirm(title: "¿Empezar una nueva sesión?",
                 message: "Se corta la música, se vacían los dos decks y la cola, y el resumen de la sesión vuelve a cero. No se puede deshacer." + loads,
                 confirm: "Nueva sesión", destructive: true) { [weak self] in

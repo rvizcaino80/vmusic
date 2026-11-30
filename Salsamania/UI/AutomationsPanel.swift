@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Automatizaciones: funciones que arman o deciden cosas por el usuario.
-/// Dos grupos: Sets y Ambientes. La música continua y Automix se manejan desde la ventana principal.
+/// Dos grupos: Secuencias (antes «Sets») y Ambientes. La música continua y Automix se manejan desde la ventana principal.
 struct AutomationsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var group = UserDefaults.standard.string(forKey: "automations.group") ?? "sets"
@@ -10,7 +10,7 @@ struct AutomationsPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Automatizaciones") {
                 ButtonGroup {
-                    Button { group = "sets" } label: { TabLabel("Sets", selected: group != "continuous") }
+                    Button { group = "sets" } label: { TabLabel("Secuencias", selected: group != "continuous") }
                     GroupDivider()
                     Button { group = "continuous" } label: { TabLabel("Ambientes", selected: group == "continuous") }
                 }
@@ -135,7 +135,7 @@ private struct ContinuousView: View {
     }
 }
 
-// MARK: - Sets
+// MARK: - Secuencias
 
 private struct SetBuilderView: View {
     let model: AppModel
@@ -156,7 +156,7 @@ private struct SetBuilderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Define bloques de etiqueta y tamaño. La app elige canciones para cada uno, sin repetir ninguna.")
+            Text("Una secuencia es una lista que armas tú por bloques, en el orden que elijas y con final. La app elige canciones para cada bloque, sin repetir ninguna. Para música automática sin fin, usa un ambiente.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Text("Medir los bloques por")
@@ -193,7 +193,7 @@ private struct SetBuilderView: View {
             HStack(spacing: 8) {
                 Spacer()
                 Button("Nueva sesión") { startSession() }.disabled(blocks.isEmpty)
-                    .helpTip("Arma el set y empieza de cero con él: corta la música, vacía los decks y la cola y reinicia el resumen de la sesión. Pide confirmación.")
+                    .helpTip("Arma la secuencia y empieza de cero con ella: corta la música, vacía los decks y la cola y reinicia el resumen de la sesión. Pide confirmación.")
                 Button("Agregar al final de la cola") { generate(replace: false) }.disabled(blocks.isEmpty)
                 Button("Reemplazar la cola") { generate(replace: true) }
                     .buttonStyle(PanelButtonStyle(primary: true)).disabled(blocks.isEmpty)
@@ -259,7 +259,7 @@ private struct SetBuilderView: View {
         blocks.append(.init(tagID: tag.id, minutes: 30))
     }
 
-    /// Arma el set sin excluir nada (los decks y la cola se van a vaciar) y lo entrega a una sesión nueva.
+    /// Arma la secuencia sin excluir nada (los decks y la cola se van a vaciar) y lo entrega a una sesión nueva.
     private func startSession() {
         let songs = SetBuilder.build(songs: available.shuffled(), blocks: blocks, options: options).flatMap { $0 }
         guard !songs.isEmpty else {
@@ -281,7 +281,7 @@ private struct SetBuilderView: View {
         }
         if replace { model.mixer.replaceQueue(with: songs) } else { model.mixer.add(songs, mode: .append) }
         let seconds = songs.reduce(0.0) { $0 + SetBuilder.playSeconds($1) }
-        model.showToast("Set armado: \(songs.count) canciones, \(SetBuilder.describe(seconds: seconds))")
+        model.showToast("Secuencia armada: \(songs.count) canciones, \(SetBuilder.describe(seconds: seconds))")
         model.panel = nil
     }
 
