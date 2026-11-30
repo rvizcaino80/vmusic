@@ -1,0 +1,702 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - Piezas comunes
+
+/// Selector de un artista con búsqueda (sin acentos) y opción de crear uno nuevo.
+struct ArtistField: View {
+    let label: String
+    @Binding var selection: Int64?
+    var suggestion: String = ""
+    // El modelo se pasa a mano: dentro de un Form el entorno puede no llegar al refrescar (mismo fallo que en Table).
+    let model: AppModel
+    // -testOpenArtist YES abre el desplegable al mostrarse (capturas de prueba).
+    @State private var open = UserDefaults.standard.bool(forKey: "testOpenArtist")
+    @State private var query = UserDefaults.standard.string(forKey: "testArtistQuery") ?? ""
+
+    var body: some View {
+        let current = model.library.artists.first { $0.id == selection }
+        Button {
+            query = current == nil ? suggestion : ""
+            open = true
+        } label: {
+            HStack(spacing: 8) {
+                Text(current?.name ?? "Seleccionar artista").foregroundStyle(current == nil ? Ink.gray(0.55) : Ink.gray(0.1)).lineLimit(1)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.gray(0.45))
+            }
+            .frame(maxWidth: .infinity)
+            .modifier(InputBox())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: FormField.width)
+        .accessibilityLabel(label)
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            ArtistPopover(query: $query, selection: $selection, open: $open, model: model)
+        }
+    }
+}
+
+/// Lista desplegable de artistas: búsqueda, filas con resaltado y opción de crear.
+private struct ArtistPopover: View {
+    @Binding var query: String
+    @Binding var selection: Int64?
+    @Binding var open: Bool
+    let model: AppModel
+    @FocusState private var searching: Bool
+    @State private var hovered: Int64?
+
+    private var matches: [Artist] {
+        let q = query.trimmed.normalizedForSearch
+        return q.isEmpty ? model.library.artists : model.library.artists.filter { $0.name.normalizedForSearch.contains(q) }
+    }
+
+    private var canCreate: Bool {
+        let name = query.trimmed.lowercased()
+        return !name.isEmpty && !model.library.artists.contains { $0.name.trimmed.lowercased() == name }
+    }
+
+    var body: some View {
+        let matches = matches
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.gray(0.5))
+                TextField("Buscar artista", text: $query, prompt: Text("Buscar artista").foregroundStyle(Ink.gray(0.55)))
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(Ink.gray(0.1))
+                    .focused($searching)
+                    .onSubmit { if let first = matches.first { choose(first.id) } else if canCreate { create() } }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+
+            Rectangle().fill(Ink.gray(0.88)).frame(height: 1)
+
+            // La lista tiene alto fijo: si el desplegable cambiara de tamaño al escribir,
+            // su ventana tendría que recalcularse en cada tecla.
+            if matches.isEmpty {
+                Text("Ningún artista coincide").foregroundStyle(Ink.gray(0.5))
+                    .frame(maxWidth: .infinity).frame(height: 300)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(matches) { artist in row(artist) }
+                    }
+                    .padding(6)
+                }
+                .frame(height: 300)
+            }
+
+            if canCreate {
+                Rectangle().fill(Ink.gray(0.88)).frame(height: 1)
+                Button(action: create) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus.circle.fill")
+                        Text("Crear «\(query.trimmed)»").fontWeight(.semibold).lineLimit(1)
+                        Spacer()
+                    }
+                    .foregroundStyle(.tint)
+                    .padding(.horizontal, 14)
+                    .frame(height: 42)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .font(.gl(.body))
+        .multilineTextAlignment(.leading)
+        .frame(width: 340)
+        .background(Ink.gray(1))
+        .presentationBackground(Ink.gray(1))
+        .environment(\.colorScheme, Ink.panelScheme)
+        .tint(model.theme.primary)
+        .onAppear { searching = true }
+    }
+
+    private func row(_ artist: Artist) -> some View {
+        let isCurrent = artist.id == selection
+        let isHovered = hovered == artist.id
+        return Button { choose(artist.id) } label: {
+            HStack(spacing: 8) {
+                Text(artist.name).foregroundStyle(Ink.gray(0.1)).fontWeight(isCurrent ? .semibold : .regular).lineLimit(1)
+                Spacer(minLength: 8)
+                if artist.songCount > 0 { Text("\(artist.songCount)").foregroundStyle(Ink.gray(0.55)).monospacedDigit() }
+                if isCurrent { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.tint) }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isHovered ? AnyShapeStyle(model.theme.primary.opacity(0.14)) : AnyShapeStyle(isCurrent ? Ink.gray(0.95) : Color.clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 ? artist.id : (hovered == artist.id ? nil : hovered) }
+    }
+
+    private func choose(_ id: Int64) {
+        selection = id
+        open = false
+    }
+
+    private func create() {
+        do {
+            let created = try model.db.createArtist(name: query)
+            model.library.reload()
+            choose(created.id)
+        } catch {
+            model.report(error)
+        }
+    }
+}
+
+/// Lista editable de artistas de una canción.
+struct ArtistsEditor: View {
+    @Binding var artists: [Int64?]
+    var suggestions: [String] = []
+    let model: AppModel
+
+    /// Enlace por posición que no falla si la fila ya se quitó.
+    private func slot(_ index: Int) -> Binding<Int64?> {
+        Binding(get: { artists.indices.contains(index) ? artists[index] : nil },
+                set: { if artists.indices.contains(index) { artists[index] = $0 } })
+    }
+
+    var body: some View {
+        ForEach(artists.indices, id: \.self) { index in
+            HStack(alignment: .center, spacing: 12) {
+                Text("Artista \(index + 1)")
+                Spacer(minLength: 8)
+                HStack {
+                    ArtistField(label: "Artista \(index + 1)", selection: slot(index),
+                                suggestion: index < suggestions.count ? suggestions[index] : "", model: model)
+                    if artists.count > 1 {
+                        Button { if artists.indices.contains(index) { artists.remove(at: index) } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).accessibilityLabel("Quitar artista \(index + 1)")
+                    }
+                }
+            }
+        }
+        Button("Agregar artista \(artists.count + 1)") { artists.append(nil) }
+    }
+}
+
+/// Casillas de etiquetas asignables.
+struct TagPicker: View {
+    @Binding var selection: Set<Int64>
+    let model: AppModel
+
+    var body: some View {
+        // Etiquetas como "chips": las elegidas se rellenan con el color del tema.
+        FlowLayout(spacing: 8) {
+            ForEach(model.library.assignableTags) { tag in
+                let isOn = selection.contains(tag.id)
+                Button {
+                    if isOn { selection.remove(tag.id) } else { selection.insert(tag.id) }
+                } label: {
+                    HStack(spacing: 5) {
+                        if isOn { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
+                        Text(tag.name).font(.gl(.body).weight(isOn ? .semibold : .regular)).lineLimit(1)
+                    }
+                    .foregroundStyle(isOn ? Ink.onAccent : Ink.gray(0.15))
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(Capsule().fill(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(1))))
+                    .overlay(Capsule().strokeBorder(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.70)), lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tag.name)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .animation(.easeOut(duration: 0.12), value: selection)
+    }
+}
+
+// MARK: - Información de la canción
+
+struct EditPanel: View {
+    let songID: Int64
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var cantante = ""
+    @State private var compositor = ""
+    @State private var note = ""
+    @State private var artists: [Int64?] = [nil]
+    @State private var tags: Set<Int64> = []
+    @State private var zoom = 0.0
+    @State private var coverURL = ""
+    @State private var pendingCover: (data: Data, ext: String)?
+    @State private var previewImage: NSImage?
+    @State private var busy = false
+
+    private var song: Song? { model.library.song(songID) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(title: "Info de canción")
+            if let song {
+                Form {
+                    Section {
+                        ArtistsEditor(artists: $artists, model: model)
+                        FormField(label: "Título", text: $name)
+                        FormField(label: "Cantante", text: $cantante, placeholder: "Opcional")
+                        FormField(label: "Compositor", text: $compositor, placeholder: "Opcional")
+                        HStack(alignment: .top, spacing: 12) {
+                        Text("Nota").padding(.top, 6)
+                        Spacer(minLength: 8)
+                        NoteEditor(text: $note, height: 64).frame(maxWidth: FormField.width)
+                    }
+                    }
+                    Section("Portada") {
+                        HStack(alignment: .top, spacing: 16) {
+                            CDView(cover: previewImage, zoom: zoom, color: model.theme.waveA, spinning: false).frame(width: 140, height: 140)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    InputField(placeholder: "URL de imagen o de página", text: $coverURL, onSubmit: loadCoverFromURL)
+                                    Button("Cargar", action: loadCoverFromURL).disabled(coverURL.trimmed.isEmpty || busy)
+                                }
+                                HStack {
+                                    Button("Seleccionar imagen", action: pickCoverFile)
+                                    Button("Buscar automáticamente") { autoCover(song) }.disabled(busy)
+                                    if busy { ProgressView().controlSize(.small) }
+                                }
+                                LabeledContent("Zoom") { Slider(value: $zoom, in: 0...10, step: 1) }
+                            }
+                        }
+                    }
+                    Section("Etiquetas") { TagPicker(selection: $tags, model: model) }
+                    Section {
+                        LabeledContent("Tempo y tonalidad") {
+                            HStack(spacing: 6) {
+                                if let bpm = song.bpm {
+                                    InfoBadge(text: String(format: "%.0f BPM", bpm)).tip("Tempo estimado. Puede salir al doble o a la mitad del real.")
+                                }
+                                if let key = song.musicalKey {
+                                    InfoBadge(text: TrackAnalysis.camelot(for: key).map { "\($0) · \(key)" } ?? key)
+                                        .tip("Tonalidad estimada, con su código Camelot.")
+                                }
+                                if song.bpm == nil && song.musicalKey == nil { Text("Sin analizar").foregroundStyle(.secondary) }
+                            }
+                        }
+                        LabeledContent("Reproducciones") { Text("\(song.playCount)") }
+                        LabeledContent("Duración") { Text(song.durationText) }
+                        if song.ytid.count == 11, let url = song.youtubeURL {
+                            Button("Ver original en YouTube Music") { NSWorkspace.shared.open(url) }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            // El formulario agrupado trae 20 pt de margen lateral propio; se compensa para que las tarjetas
+            // queden alineadas con el título y los botones del panel.
+            .padding(.horizontal, -20)
+                HStack {
+                    Button("Editar marcas en la onda") { model.panel = .wave(songID) }
+                    Spacer()
+                    Button("Cancelar") { model.closeDetail() }
+                    Button("Guardar") { save(song) }
+                        .keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
+                        .disabled(tags.isEmpty || name.trimmed.isEmpty)
+                }
+            } else {
+                Text("La canción ya no existe.").foregroundStyle(.secondary)
+            }
+        }
+        .padding(20)
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        guard let song else { return }
+        name = song.name
+        cantante = song.cantante ?? ""
+        compositor = song.compositor ?? ""
+        note = song.note ?? ""
+        artists = song.artists.isEmpty ? [nil] : song.artists.map { Optional($0.id) }
+        tags = Set(song.tags.map(\.id)).subtracting([Tag.recentID])
+        zoom = song.coverZoom
+        previewImage = CoverStore.shared.image(ytid: song.ytid)
+    }
+
+    private func setPending(_ cover: (data: Data, ext: String)?) {
+        guard let cover, let image = NSImage(data: cover.data) else {
+            model.showToast("No se encontró una imagen válida", error: true)
+            return
+        }
+        pendingCover = cover
+        previewImage = image
+    }
+
+    private func loadCoverFromURL() {
+        guard let url = URL(string: coverURL.trimmed), url.scheme?.hasPrefix("http") == true else { return }
+        busy = true
+        Task { @MainActor in
+            setPending(await CoverResolver.fetch(url))
+            busy = false
+        }
+    }
+
+    private func autoCover(_ song: Song) {
+        busy = true
+        Task { @MainActor in
+            setPending(await CoverResolver.automatic(for: song))
+            busy = false
+        }
+    }
+
+    private func pickCoverFile() {
+        let panel = NSOpenPanel()
+        panel.title = "Seleccionar portada"
+        panel.allowedContentTypes = [.jpeg, .png, .webP, .gif, .heic]
+        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
+        setPending((data, url.pathExtension))
+    }
+
+    private func save(_ song: Song) {
+        do {
+            try model.db.updateSong(id: song.id, name: name, cantante: cantante, compositor: compositor, note: note,
+                                    artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags))
+            try model.db.setCoverZoom(id: song.id, zoom: zoom)
+            if let cover = pendingCover { CoverStore.shared.save(data: cover.data, ytid: song.ytid, ext: cover.ext) }
+            model.songChanged(song.id)
+            // Las etiquetas ID3 no se reescriben mientras la canción está cargada en un deck.
+            let loaded = model.audio.decks.contains { $0.song?.id == song.id }
+            if !loaded, let updated = model.library.song(song.id) { Task { await Tools.writeID3(updated) } }
+            model.closeDetail()
+        } catch {
+            model.report(error)
+        }
+    }
+}
+
+// MARK: - Agregar MP3
+
+struct AddMP3Panel: View {
+    @Environment(AppModel.self) private var model
+    @State private var file: URL?
+    @State private var name = ""
+    @State private var cantante = ""
+    @State private var compositor = ""
+    @State private var artists: [Int64?] = [nil]
+    @State private var tags: Set<Int64> = []
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(title: "Agregar MP3")
+            Form {
+                Section {
+                    if model.pendingImports.count > 1 {
+                        Text("Quedan \(model.pendingImports.count) archivos por importar; se abren uno a uno.")
+                            .font(.gl(.callout)).foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Archivo") {
+                        HStack {
+                            Text(file?.lastPathComponent ?? "Ninguno").foregroundStyle(file == nil ? .secondary : .primary).lineLimit(1)
+                            Button("Seleccionar", action: pick)
+                        }
+                    }
+                    ArtistsEditor(artists: $artists, model: model)
+                    FormField(label: "Título", text: $name)
+                    FormField(label: "Cantante", text: $cantante, placeholder: "Opcional")
+                    FormField(label: "Compositor", text: $compositor, placeholder: "Opcional")
+                }
+                Section("Etiquetas") { TagPicker(selection: $tags, model: model) }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            // El formulario agrupado trae 20 pt de margen lateral propio; se compensa para que las tarjetas
+            // queden alineadas con el título y los botones del panel.
+            .padding(.horizontal, -20)
+            HStack {
+                if busy { ProgressView().controlSize(.small) }
+                Spacer()
+                if model.pendingImports.count > 1 {
+                    Button("Omitir este archivo") { nextPending(skipCurrent: true) }.disabled(busy)
+                }
+                Button("Guardar", action: save).keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
+                    .disabled(file == nil || name.trimmed.isEmpty || tags.isEmpty || busy)
+            }
+        }
+        .padding(20)
+        .onAppear { takePending() }
+        .onChange(of: model.pendingImports) { _, _ in takePending() }
+        .onDisappear { model.pendingImports = [] }
+    }
+
+    /// Carga en el formulario el siguiente archivo soltado desde Finder.
+    private func takePending() {
+        guard file == nil, let next = model.pendingImports.first else { return }
+        file = next
+        name = next.deletingPathExtension().lastPathComponent
+    }
+
+    private func nextPending(skipCurrent: Bool) {
+        if let file, model.pendingImports.first == file { model.pendingImports.removeFirst() }
+        file = nil
+        name = ""
+        cantante = ""
+        compositor = ""
+        if model.pendingImports.isEmpty {
+            if !skipCurrent { model.panel = .library }
+        } else {
+            takePending()
+        }
+    }
+
+    private func pick() {
+        let panel = NSOpenPanel()
+        panel.title = "Seleccionar archivo de audio"
+        panel.allowedContentTypes = [.mp3, .mpeg4Audio, .wav, .aiff]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        file = url
+        if name.trimmed.isEmpty { name = url.deletingPathExtension().lastPathComponent }
+    }
+
+    private func save() {
+        guard let file else { return }
+        busy = true
+        Task { @MainActor in
+            do {
+                _ = try await model.downloads.importMP3(file: file, name: name, cantante: cantante, compositor: compositor,
+                                                        artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags))
+                model.showToast("Canción importada")
+                nextPending(skipCurrent: false)
+            } catch {
+                model.report(error)
+            }
+            busy = false
+        }
+    }
+}
+
+// MARK: - Descargar
+
+struct DownloadPanel: View {
+    @Environment(AppModel.self) private var model
+    @State private var url = ""
+    @State private var videoID: String?
+    @State private var title = ""
+    @State private var cantante = ""
+    @State private var compositor = ""
+    @State private var note = ""
+    @State private var artists: [Int64?] = [nil]
+    @State private var suggestions: [String] = []
+    @State private var unmatched: [String] = []
+    @State private var tags: Set<Int64> = []
+    @State private var newTag = ""
+    @State private var thumbnail: URL?
+    @State private var loadingInfo = false
+    @State private var message: String?
+    @State private var playlistID: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(title: "Descargar")
+            Form {
+                Section {
+                    InputField(placeholder: "Pega aquí el enlace de YouTube Music o YouTube", text: $url)
+                        .onChange(of: url) { _, _ in urlChanged() }
+                    if let playlistID {
+                        HStack(spacing: 8) {
+                            Text("Este enlace pertenece a una playlist.").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Descargar la playlist entera") { model.panel = .downloadPlaylist(playlistID) }
+                        }
+                    }
+                    if loadingInfo { ProgressView().controlSize(.small) }
+                    if let message { Text(message).font(.gl(.callout)).foregroundStyle(.red) }
+                    if let thumbnail {
+                        AsyncImage(url: thumbnail) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                            .frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                Section {
+                    FormField(label: "Título", text: $title)
+                    ArtistsEditor(artists: $artists, suggestions: suggestions, model: model)
+                    ForEach(unmatched, id: \.self) { name in
+                        HStack {
+                            Text("No se encontró coincidencia exacta para (\(name)).").font(.gl(.callout)).foregroundStyle(.orange)
+                            Button("Crear") { createArtist(name) }
+                        }
+                    }
+                    FormField(label: "Cantante", text: $cantante, placeholder: "Opcional")
+                    FormField(label: "Compositor", text: $compositor, placeholder: "Opcional")
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("Nota").padding(.top, 6)
+                        Spacer(minLength: 8)
+                        NoteEditor(text: $note, height: 64).frame(maxWidth: FormField.width)
+                    }
+                }
+                Section("Etiquetas") {
+                    TagPicker(selection: $tags, model: model)
+                    HStack {
+                        InputField(placeholder: "Nueva etiqueta", text: $newTag, onSubmit: createTag)
+                        Button("Crear", action: createTag).disabled(newTag.trimmed.isEmpty)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            // El formulario agrupado trae 20 pt de margen lateral propio; se compensa para que las tarjetas
+            // queden alineadas con el título y los botones del panel.
+            .padding(.horizontal, -20)
+            .onChange(of: artists.first ?? nil) { _, first in inferGenre(first) }
+
+            HStack {
+                Spacer()
+                Button("Descargar", action: submit)
+                    .keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
+                    .disabled(videoID == nil || tags.isEmpty || title.trimmed.isEmpty || artists.compactMap { $0 }.isEmpty)
+            }
+
+            if !model.downloads.tasks.isEmpty {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(model.downloads.tasks) { task in taskRow(task) }
+                    }
+                }
+                .frame(maxHeight: 150)
+            }
+        }
+        .padding(20)
+        .onAppear(perform: pasteFromClipboard)
+    }
+
+    @ViewBuilder private func taskRow(_ task: DownloadTask) -> some View {
+        HStack(spacing: 8) {
+            switch task.state {
+            case .queued: Image(systemName: "clock").foregroundStyle(.secondary)
+            case .downloading, .saving: ProgressView().controlSize(.small)
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            }
+            VStack(alignment: .leading) {
+                Text(task.title).lineLimit(1)
+                switch task.state {
+                case .queued: Text("En espera").font(.gl(.caption)).foregroundStyle(.secondary)
+                case .downloading: Text("Descargando…").font(.gl(.caption)).foregroundStyle(.secondary)
+                case .saving: Text("Guardando…").font(.gl(.caption)).foregroundStyle(.secondary)
+                case .done: Text("Completada").font(.gl(.caption)).foregroundStyle(.secondary)
+                case .failed(let reason): Text(reason).font(.gl(.caption)).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
+                }
+            }
+            Spacer()
+            if !task.isActive { Button("Cerrar") { model.downloads.dismiss(task.id) } }
+        }
+    }
+
+    /// Último enlace enviado a descargar, para no volver a pegarlo al reabrir el panel.
+    private static var lastSubmitted: String?
+
+    private func pasteFromClipboard() {
+        guard url.isEmpty, let text = NSPasteboard.general.string(forType: .string), let id = Metadata.videoID(from: text),
+              id != Self.lastSubmitted else { return }
+        url = text.trimmed
+    }
+
+    private func urlChanged() {
+        message = nil
+        let text = url.trimmed
+        guard !text.isEmpty else {
+            videoID = nil
+            playlistID = nil
+            return
+        }
+        playlistID = DownloadManager.playlistID(from: text)
+        guard let id = Metadata.videoID(from: text) else {
+            videoID = nil
+            if playlistID == nil { message = "El enlace debe ser de YouTube Music o YouTube." }
+            return
+        }
+        guard id != videoID else { return }
+        videoID = id
+        if (try? model.db.songExists(ytid: id)) == true { message = "Esa canción ya está en la biblioteca." }
+        loadingInfo = true
+        Task { @MainActor in
+            let info = await Metadata.fetch(videoID: id)
+            loadingInfo = false
+            guard videoID == id, let info else { return }
+            title = info.title
+            thumbnail = info.thumbnail
+            suggestions = info.artists
+            unmatched = []
+            var matched: [Int64?] = []
+            for name in info.artists {
+                if let match = ArtistMatcher.match(name, in: model.library.artists) {
+                    matched.append(match.artist.id)
+                    if !match.exact { unmatched.append(name) }
+                } else {
+                    matched.append(nil)
+                    unmatched.append(name)
+                }
+            }
+            artists = matched.isEmpty ? [nil] : matched
+        }
+    }
+
+    private func createArtist(_ name: String) {
+        do {
+            let created = try model.db.createArtist(name: name)
+            model.library.reload()
+            if let index = suggestions.firstIndex(of: name), artists.indices.contains(index) {
+                artists[index] = created.id
+            } else if let empty = artists.firstIndex(where: { $0 == nil }) {
+                artists[empty] = created.id
+            } else {
+                artists.append(created.id)
+            }
+            unmatched.removeAll { $0 == name }
+        } catch {
+            model.report(error)
+        }
+    }
+
+    private func createTag() {
+        do {
+            let created = try model.db.createTag(name: newTag)
+            model.library.reload()
+            tags.insert(created.id)
+            newTag = ""
+        } catch {
+            model.report(error)
+        }
+    }
+
+    /// Al elegir el primer artista se propone su etiqueta más frecuente.
+    private func inferGenre(_ artistID: Int64?) {
+        guard let artistID, tags.isEmpty else { return }
+        var counts: [Tag: Int] = [:]
+        for song in model.library.songs where song.artists.contains(where: { $0.id == artistID }) {
+            for tag in song.tags where tag.id != Tag.recentID && tag.name != "reciente" { counts[tag, default: 0] += 1 }
+        }
+        if let best = counts.max(by: { ($0.value, $1.key.name) < ($1.value, $0.key.name) }) { tags = [best.key.id] }
+    }
+
+    private func submit() {
+        guard let videoID else { return }
+        model.downloads.start(DownloadRequest(videoID: videoID, title: Metadata.capitalizeFirst(title), cantante: cantante.nilIfEmpty,
+                                              compositor: compositor.nilIfEmpty, note: note.nilIfEmpty,
+                                              artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags), coverURL: thumbnail))
+        Self.lastSubmitted = videoID
+        // El formulario se limpia de inmediato para permitir varias descargas a la vez.
+        url = ""
+        self.videoID = nil
+        title = ""
+        cantante = ""
+        compositor = ""
+        note = ""
+        artists = [nil]
+        suggestions = []
+        unmatched = []
+        tags = []
+        thumbnail = nil
+        message = nil
+    }
+}

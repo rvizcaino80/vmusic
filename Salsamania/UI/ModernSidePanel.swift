@@ -1,0 +1,241 @@
+import SwiftUI
+
+/// Panel a la izquierda de la cola en el tema Moderno: reloj, canción siguiente,
+/// resumen de la sesión y canciones recién sonadas.
+struct ModernSidePanel: View {
+    static let minWidth: CGFloat = 290
+
+    let theme: ColorScheme11
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SideClock()
+                line
+                SideUpNext(theme: theme)
+                line
+                SideSession()
+                line
+                SideRecent()
+            }
+            .padding(16)
+        }
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ModernCard(line: Ink.cardLine))
+    }
+
+    private var line: some View { Rectangle().fill(Ink.cardLine).frame(height: 1) }
+}
+
+private enum SideFormat {
+    private static func formatter(_ format: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_CO")
+        f.dateFormat = format
+        return f
+    }
+
+    static let hour = formatter("h:mm")
+    static let period = formatter("a")
+    static let day = formatter("EEEE d 'de' MMMM")
+    static let time = formatter("h:mm a")
+
+    /// «1 h 25 min» o «25 min».
+    static func span(_ seconds: TimeInterval) -> String {
+        let minutes = max(0, Int(seconds / 60))
+        return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
+    }
+}
+
+private struct SideTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.fg.opacity(0.5))
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+// MARK: - Reloj
+
+/// Hora actual en grande. Se actualiza al cambiar el minuto.
+private struct SideClock: View {
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(SideFormat.hour.string(from: context.date))
+                        .font(.gl(size: 44, weight: .semibold).monospacedDigit()).foregroundStyle(Ink.fg)
+                    Text(SideFormat.period.string(from: context.date))
+                        .font(.gl(size: 16, weight: .medium)).foregroundStyle(Ink.fg.opacity(0.55))
+                }
+                Text(SideFormat.day.string(from: context.date).capitalizedFirst)
+                    .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.55))
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Hora: \(SideFormat.time.string(from: context.date))")
+        }
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+// MARK: - A continuación
+
+private struct SideUpNext: View {
+    let theme: ColorScheme11
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let mixer = model.mixer
+        let deck = mixer.upNextDeck
+        VStack(alignment: .leading, spacing: 10) {
+            SideTitle(text: "A continuación")
+            if let song = deck?.song ?? mixer.queue.first?.song {
+                HStack(alignment: .top, spacing: 12) {
+                    SmallCover(ytid: song.ytid).frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(song.name).font(.gl(.body).weight(.semibold)).foregroundStyle(Ink.fg).lineLimit(2)
+                        Text(song.artistsJoined.isEmpty ? "Sin artista" : song.artistsJoined)
+                            .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.6)).lineLimit(1)
+                        HStack(spacing: 6) {
+                            if let deck {
+                                Text(deck.name).font(.gl(size: 11, weight: .bold)).foregroundStyle(Ink.onDeck)
+                                    .frame(width: 18, height: 16)
+                                    .background(deck.name == "B" ? theme.waveB : theme.waveA, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .accessibilityLabel("Cargada en el deck \(deck.name)")
+                            }
+                            UpNextStart(mixer: mixer, crossfade: model.settings.crossfaderTime)
+                        }
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text("No hay más canciones.\nAgrega canciones a la cola.")
+                    .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.4))
+            }
+        }
+    }
+}
+
+/// Cuánto falta para que empiece la siguiente. Vista aparte: cambia con cada avance de la reproducción.
+private struct UpNextStart: View {
+    let mixer: Mixer
+    let crossfade: Double
+
+    private var text: String {
+        if mixer.isCrossfading { return "Después de la mezcla" }
+        guard let playing = mixer.soundingDeck else { return "Lista para empezar" }
+        if mixer.autopause { return "En espera por la autopausa" }
+        return "Empieza en " + Song.format(seconds: max(0, playing.remaining - crossfade))
+    }
+
+    var body: some View {
+        Text(text).font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(0.6)).lineLimit(1)
+    }
+}
+
+// MARK: - Sesión
+
+private struct SideSession: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SideTitle(text: "Sesión")
+            // El tiempo transcurrido solo necesita refrescarse de vez en cuando.
+            TimelineView(.periodic(from: .now, by: 20)) { context in
+                row("Tiempo", model.sessionStart.map { SideFormat.span(context.date.timeIntervalSince($0)) } ?? "Sin empezar")
+            }
+            row("Canciones sonadas", "\(model.sessionPlays.count)")
+            row("En cola", "\(model.mixer.queue.count)")
+            SessionEnd(mixer: model.mixer)
+        }
+    }
+}
+
+private func row(_ label: String, _ value: String) -> some View {
+    HStack(spacing: 8) {
+        Text(label).foregroundStyle(Ink.fg.opacity(0.6))
+        Spacer(minLength: 0)
+        Text(value).foregroundStyle(Ink.fg).monospacedDigit()
+    }
+    .font(.gl(.callout))
+    .lineLimit(1)
+    .accessibilityElement(children: .combine)
+}
+
+/// Hora estimada de fin de la cola. Vista aparte: depende de la posición de los decks.
+private struct SessionEnd: View {
+    let mixer: Mixer
+
+    var body: some View {
+        row("Fin de la cola", mixer.estimatedEnd.map { SideFormat.time.string(from: $0) } ?? "—")
+    }
+}
+
+// MARK: - Recién sonadas
+
+private struct SideRecent: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        // Las cinco últimas, la más reciente arriba. Se omiten las que se hayan eliminado de la biblioteca.
+        let plays = model.sessionPlays.reversed().prefix(5).compactMap { play in
+            model.library.song(play.songID).map { (play, $0) }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            SideTitle(text: "Recién sonadas")
+            if plays.isEmpty {
+                Text("Aquí aparecen las canciones a medida que terminan de sonar.")
+                    .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.4))
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(plays, id: \.0.id) { play, song in
+                        RecentRow(song: song, at: play.at)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct RecentRow: View {
+    let song: Song
+    let at: Date
+    @Environment(AppModel.self) private var model
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SmallCover(ytid: song.ytid).frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(song.name).font(.gl(.callout).weight(.medium)).foregroundStyle(Ink.fg)
+                Text("\(SideFormat.time.string(from: at)) · \(song.artistsJoined)")
+                    .font(.gl(.caption)).foregroundStyle(Ink.fg.opacity(0.55))
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                model.mixer.add([song], mode: .append)
+                model.showToast("Agregada al final de la cola")
+            } label: {
+                Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.fg)
+                    .frame(width: 26, height: 26)
+                    .background(DarkButtonBackground(shape: Circle()))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(ModernPressStyle())
+            .opacity(hovering ? 1 : 0.55)
+            .tip("Volver a poner en la cola")
+            .accessibilityLabel("Volver a poner \(song.name) en la cola")
+        }
+        .onHover { hovering = $0 }
+    }
+}

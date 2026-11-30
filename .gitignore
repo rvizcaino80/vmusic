@@ -1,0 +1,8 @@
+build/
+DerivedData/
+*.xcodeproj
+Vendor/bin/
+.DS_Store
+xcuserdata/
+dist/
+build-test/

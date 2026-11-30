@@ -1,0 +1,236 @@
+import AVFoundation
+import AppKit
+import CoreAudio
+
+/// Reproductor de pre-escucha (audífonos). También lo usa el editor de onda.
+@Observable
+final class PreviewPlayer {
+    private(set) var songID: Int64?
+    private(set) var isPlaying = false
+    private(set) var position: Double = 0
+    /// Identifica quién lanzó el preview (fila de biblioteca, cola, deck, editor).
+    private(set) var source = ""
+
+    @ObservationIgnored var onActiveChanged: (() -> Void)?
+    @ObservationIgnored private let output: OutputEngine
+    @ObservationIgnored private let player = AVAudioPlayerNode()
+    @ObservationIgnored private var file: AVAudioFile?
+    @ObservationIgnored private var format: AVAudioFormat?
+    @ObservationIgnored private var segmentStart: AVAudioFramePosition = 0
+    @ObservationIgnored private var stopAt: Double?
+
+    init(output: OutputEngine) {
+        self.output = output
+        output.engine.attach(player)
+    }
+
+    /// `ratio` (0…1) elige el punto de inicio como fracción de la duración; si no, `from`.
+    func start(song: Song, source: String, ratio: Double? = nil, from: Double? = nil, stopAt: Double? = nil) {
+        stop()
+        guard let file = try? AVAudioFile(forReading: song.fileURL) else {
+            NSSound.beep()
+            return
+        }
+        let fmt = file.processingFormat
+        if format != fmt {
+            output.engine.disconnectNodeOutput(player)
+            output.engine.connect(player, to: output.engine.mainMixerNode, format: fmt)
+            format = fmt
+        }
+        let duration = Double(file.length) / fmt.sampleRate
+        var startSec = from ?? song.start ?? 0
+        if let ratio, ratio > 0, ratio < 1 { startSec = ratio * duration }
+        let frame = min(max(0, AVAudioFramePosition(startSec * fmt.sampleRate)), file.length - 1)
+        guard file.length - frame > 0 else { return }
+        output.start()
+        guard output.engine.isRunning else {
+            NSSound.beep()
+            return
+        }
+        player.scheduleSegment(file, startingFrame: frame, frameCount: AVAudioFrameCount(file.length - frame), at: nil)
+        player.play()
+        self.file = file
+        self.segmentStart = frame
+        self.stopAt = stopAt
+        self.songID = song.id
+        self.source = source
+        self.position = startSec
+        isPlaying = true
+        onActiveChanged?()
+    }
+
+    func stop() {
+        guard isPlaying || songID != nil else { return }
+        player.stop()
+        file = nil
+        songID = nil
+        source = ""
+        isPlaying = false
+        onActiveChanged?()
+    }
+
+    func tick() {
+        guard isPlaying, let file, let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
+              let playerTime = player.playerTime(forNodeTime: nodeTime) else { return }
+        let rate = file.processingFormat.sampleRate
+        position = Double(segmentStart + max(0, playerTime.sampleTime)) / rate
+        if position >= Double(file.length) / rate - 0.02 || (stopAt.map { position >= $0 } ?? false) { stop() }
+    }
+}
+
+/// Motores de audio, decks y dispositivos de salida.
+@Observable
+final class AudioCore {
+    let deckA: Deck
+    let deckB: Deck
+    let preview: PreviewPlayer
+    let effects: SoundBoard
+    private(set) var devices: [OutputDevice] = []
+
+    @ObservationIgnored private let main = OutputEngine()
+    @ObservationIgnored private let cue = OutputEngine()
+    @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var deviceChangeToken = 0
+
+    init(settings: AppSettings) {
+        self.settings = settings
+        deckA = Deck(name: "A", engine: main.engine, settings: settings)
+        deckB = Deck(name: "B", engine: main.engine, settings: settings)
+        preview = PreviewPlayer(output: cue)
+        effects = SoundBoard(engine: main.engine)
+        effects.ensureRunning = { [main] in
+            main.start()
+            return main.engine.isRunning
+        }
+        main.onReconfigured = { [weak self] in
+            self?.deckA.recoverAfterEngineRestart()
+            self?.deckB.recoverAfterEngineRestart()
+        }
+        preview.onActiveChanged = { [weak self] in self?.updateDucking() }
+        applyDevices()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.deckA.tick()
+            self.deckB.tick()
+            self.preview.tick()
+            self.stepEffectsDucking()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        observeDevices()
+    }
+
+    /// Reacciona a dispositivos que se conectan o desconectan y a cambios de la salida predeterminada.
+    private func observeDevices() {
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice] {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in
+                self?.devicesChanged()
+            }
+        }
+    }
+
+    private func devicesChanged() {
+        // CoreAudio avisa varias veces seguidas; se aplica una sola vez cuando se calma.
+        deviceChangeToken += 1
+        let token = deviceChangeToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.deviceChangeToken == token else { return }
+            self.applyDevices()
+        }
+    }
+
+    var decks: [Deck] { [deckA, deckB] }
+
+    func refreshDevices() { devices = AudioDevices.outputs() }
+
+    func applyDevices() {
+        refreshDevices()
+        main.setDevice(uid: settings.deckDeviceUID)
+        cue.setDevice(uid: settings.previewDeviceUID)
+        updateDucking()
+    }
+
+    func setMuted(_ muted: Bool) { main.engine.mainMixerNode.outputVolume = muted ? 0 : 1 }
+
+    func applyBaseSpeed() { decks.forEach { $0.applyRate() } }
+
+    /// Acerca poco a poco el volumen de la música al nivel que piden los efectos:
+    /// baja en unos 0,15 s cuando arranca un efecto y vuelve en unos 0,6 s cuando termina.
+    private func stepEffectsDucking() {
+        let target = effects.musicLevel
+        let current = deckA.effectsMultiplier
+        guard current != target else { return }
+        let step: Float = target < current ? 1.0 / (0.15 * 30) : 1.0 / (0.6 * 30)
+        let next = target < current ? max(target, current - step) : min(target, current + step)
+        decks.forEach { $0.effectsMultiplier = next }
+    }
+
+    /// Si el preview sale por el mismo dispositivo que los decks, estos bajan a 0.2.
+    private func updateDucking() {
+        let shared = main.deviceID != nil && main.deviceID == cue.deviceID
+        let multiplier: Float = (preview.isPlaying && shared) ? 0.2 : 1
+        decks.forEach { $0.duckMultiplier = multiplier }
+    }
+}
+
+/// Portadas guardadas en disco por ytid.
+final class CoverStore {
+    static let shared = CoverStore()
+    private let cache = NSCache<NSString, NSImage>()
+    private let thumbnails = NSCache<NSString, NSImage>()
+    private let extensions = ["jpg", "jpeg", "png", "webp", "gif", "avif"]
+
+    func url(ytid: String) -> URL? {
+        for ext in extensions {
+            let url = Paths.covers.appendingPathComponent("\(ytid).\(ext)")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    func image(ytid: String) -> NSImage? {
+        if let hit = cache.object(forKey: ytid as NSString) { return hit }
+        guard let url = url(ytid: ytid), let image = NSImage(contentsOf: url) else { return nil }
+        cache.setObject(image, forKey: ytid as NSString)
+        return image
+    }
+
+    func hasCover(ytid: String) -> Bool { url(ytid: ytid) != nil }
+
+    /// Versión reducida (máx. 512 px) para el CD giratorio: rotar la imagen original es costoso.
+    func thumbnail(ytid: String) -> NSImage? {
+        if let hit = thumbnails.object(forKey: ytid as NSString) { return hit }
+        guard let url = url(ytid: ytid), let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return image(ytid: ytid) }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 512]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return image(ytid: ytid) }
+        let result = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        thumbnails.setObject(result, forKey: ytid as NSString)
+        return result
+    }
+
+    /// Guarda la imagen como portada de la canción, reemplazando la anterior.
+    @discardableResult
+    func save(data: Data, ytid: String, ext: String) -> Bool {
+        guard NSImage(data: data) != nil else { return false }
+        for e in extensions { try? FileManager.default.removeItem(at: Paths.covers.appendingPathComponent("\(ytid).\(e)")) }
+        let safeExt = extensions.contains(ext.lowercased()) ? ext.lowercased() : "jpg"
+        do {
+            try data.write(to: Paths.covers.appendingPathComponent("\(ytid).\(safeExt)"))
+            cache.removeObject(forKey: ytid as NSString)
+            thumbnails.removeObject(forKey: ytid as NSString)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func remove(ytid: String) {
+        for e in extensions { try? FileManager.default.removeItem(at: Paths.covers.appendingPathComponent("\(ytid).\(e)")) }
+        cache.removeObject(forKey: ytid as NSString)
+        thumbnails.removeObject(forKey: ytid as NSString)
+    }
+}

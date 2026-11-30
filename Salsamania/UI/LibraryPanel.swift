@@ -1,0 +1,531 @@
+import SwiftUI
+
+struct LibraryPanel: View {
+    /// ⌘A con la biblioteca abierta (lo envía el monitor de teclado).
+    static let selectAll = Notification.Name("salsamania.library.selectAll")
+
+    @Environment(AppModel.self) private var model
+    @State private var selection: Set<Song.ID> = []
+    /// Última fila pulsada: origen del tramo al hacer ⇧ clic.
+    @State private var anchor: Int64?
+    @State private var artistFilter = ""
+    @State private var tagFilter = ""
+
+    private var library: Library { model.library }
+
+    var body: some View {
+        let songs = library.filtered
+        let missing = library.missingFiles
+        VStack(alignment: .leading, spacing: 14) {
+            actions(songs)
+            HStack(alignment: .top, spacing: 0) {
+                // Filtros en una columna lateral, sin recuadros.
+                VStack(alignment: .leading, spacing: 18) {
+                    FilterList(title: "Artistas", items: library.artists.map { ($0.id, $0.name) }, deselected: Bindable(library).deselectedArtists,
+                               mode: Bindable(library).artistMode, filter: $artistFilter,
+                               onAll: { _ in library.selectAllArtists() }, onNone: library.selectNoArtists, onSolo: library.selectOnlyArtist, model: model)
+                    FilterList(title: "Etiquetas", items: library.tags.map { ($0.id, $0.name) }, deselected: Bindable(library).deselectedTags,
+                               mode: Bindable(library).tagMode, filter: $tagFilter,
+                               onAll: { library.selectAllTags(includeExcluded: $0) }, onNone: library.selectNoTags, onSolo: library.selectOnlyTag, model: model)
+                }
+                .frame(width: 300)
+                .padding(.trailing, 16)
+
+                Divider()
+
+                table(songs, missing: missing)
+                    .padding(.leading, 8)
+            }
+        }
+        .padding(20)
+        .onAppear { model.reloadPlaylists() }
+        .onReceive(NotificationCenter.default.publisher(for: LibraryPanel.selectAll)) { _ in selection = Set(songs.map(\.id)) }
+        .onChange(of: songs.count) { _, _ in selection.formIntersection(songs.map(\.id)) }
+    }
+
+    // MARK: - Acciones
+
+    private func summary(_ songs: [Song]) -> String {
+        let counted = selection.isEmpty ? songs : songs.filter { selection.contains($0.id) }
+        let time = SetBuilder.describe(seconds: counted.reduce(0.0) { $0 + SetBuilder.playSeconds($1) })
+        if selection.isEmpty { return "\(songs.count == 1 ? "1 canción" : "\(songs.count) canciones") · \(time)" }
+        return "\(selection.count) seleccionadas de \(songs.count) · \(time)"
+    }
+
+    private func confirmDelete(_ song: Song) {
+        model.confirm(title: "¿Eliminar «\(song.name)»?",
+                      message: "Se quita de la biblioteca y su archivo de audio va a la Papelera.",
+                      confirm: "Eliminar canción", destructive: true) { model.deleteSong(song) }
+    }
+
+    /// Canciones seleccionadas, en el orden en que se ven en la tabla.
+    private func selected(_ songs: [Song]) -> [Song] { songs.filter { selection.contains($0.id) } }
+
+    private func add(_ songs: [Song], mode: AddMode) {
+        let chosen = selected(songs)
+        guard !chosen.isEmpty else { return }
+        // ⌥ clic: ignora las marcas y la canción suena completa.
+        model.mixer.add(chosen, mode: mode, ignoreMarks: NSEvent.modifierFlags.contains(.option))
+        selection = []
+        // Tras agregar a la cola, el panel se cierra para volver a la mezcla.
+        model.panel = nil
+    }
+
+    private func actions(_ songs: [Song]) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Buscar por título o artista", text: Bindable(library).search).textFieldStyle(.plain)
+                if !library.search.isEmpty {
+                    Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain).accessibilityLabel("Borrar búsqueda")
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 300)
+            .modifier(InputBox())
+            .padding(.trailing, 8)
+            let none = selection.isEmpty
+            let busy = model.mixer.isCrossfading
+            ButtonGroup {
+                if model.mixer.queue.isEmpty {
+                    Button { add(songs, mode: .prepend) } label: { GroupLabel("Agregar") }.disabled(none || busy)
+                    GroupDivider()
+                    Button {
+                        // Sin selección, entran todas las canciones filtradas.
+                        let chosen = none ? songs : selected(songs)
+                        model.mixer.add(chosen, mode: .random)
+                        selection = []
+                        model.panel = nil
+                    } label: { GroupLabel("Aleatorio") }
+                    .disabled(busy || (none ? songs.count : selection.count) < 2)
+                    .tip("Baraja y pone primero las menos reproducidas")
+                } else {
+                    Button { add(songs, mode: .prepend) } label: { GroupLabel("Al comienzo") }.disabled(none || busy)
+                    GroupDivider()
+                    Button { add(songs, mode: .append) } label: { GroupLabel("Al final") }.disabled(none || busy)
+                }
+            }
+            if selection.count > 1 {
+                Button("Editar \(selection.count)") { model.panel = .batch(selected(songs).map(\.id)) }
+                    .tip("Cambiar etiquetas o artistas de todas las canciones seleccionadas")
+            } else {
+                Button("Info") { if let id = selection.first { model.panel = .edit(id) } }.disabled(selection.count != 1)
+            }
+            Button("Eliminar", role: .destructive) { if let song = selected(songs).first { confirmDelete(song) } }.disabled(selection.count != 1)
+            Spacer()
+            // Conteo y duración total: de la selección si la hay, o de toda la lista filtrada.
+            Text(summary(songs)).foregroundStyle(.secondary).monospacedDigit()
+            // Selección rápida. En la tabla también valen ⌘ clic, ⇧ clic y ⌘A.
+            ButtonGroup {
+                Button { selection = Set(songs.map(\.id)) } label: { GroupLabel("Seleccionar todas") }
+                    .disabled(songs.isEmpty || selection.count == songs.count)
+                    .tip("Selecciona todas las canciones de la lista (⌘A). Para varias sueltas: ⌘ clic; para un tramo: ⇧ clic")
+                GroupDivider()
+                Button { selection = [] } label: { GroupLabel("Ninguna") }
+                    .disabled(selection.isEmpty)
+            }
+        }
+        .tip("⌥ clic en Agregar / Al comienzo / Al final: ignorar marcas de inicio y fin")
+    }
+
+    // MARK: - Tabla
+
+    /// Lo que viaja al arrastrar una fila: toda la selección si la fila pertenece a ella.
+    private func dragPayload(for song: Song) -> String {
+        LibraryDrag.payload(selection.contains(song.id) ? Array(selection) : [song.id])
+    }
+
+    // Anchos de columna compartidos por el encabezado y las filas.
+    fileprivate enum Column {
+        static let actions: CGFloat = 78, duration: CGFloat = 76, plays: CGFloat = 48, decks: CGFloat = 118
+    }
+
+    /// Lista propia en vez de `Table`: solo construye las filas visibles, así que filtrar, ordenar o abrir
+    /// el panel no obliga a medir cientos de filas.
+    private func table(_ songs: [Song], missing: Set<Int64>) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: Column.actions, height: 1)
+                header("Título", .name).frame(maxWidth: .infinity, alignment: .leading)
+                header("Artista", .artist).frame(maxWidth: .infinity, alignment: .leading)
+                header("Duración", .duration, trailing: true).frame(width: Column.duration, alignment: .trailing)
+                header("R", .playCount, trailing: true).frame(width: Column.plays, alignment: .trailing)
+                    .tip("Veces reproducida")
+                Text("Decks").fontWeight(.medium).foregroundStyle(.secondary).frame(width: Column.decks, alignment: .center)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            Rectangle().fill(Ink.gray(0.86)).frame(height: 1)
+            if songs.isEmpty {
+                Text("Ninguna canción coincide con los filtros").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(songs) { song in
+                            LibraryRow(song: song, selected: selection.contains(song.id), missing: missing.contains(song.id), model: model,
+                                       onClick: { click(song.id, in: songs) }, onOpen: { model.panel = .edit(song.id) })
+                                .draggable(dragPayload(for: song))
+                                .contextMenu { contextMenu(ids: selection.contains(song.id) ? selection : [song.id], songs: songs) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func header(_ title: String, _ sort: SongSort, trailing: Bool = false) -> some View {
+        let active = library.sort == sort
+        return Button {
+            if active { library.ascending.toggle() } else {
+                library.sort = sort
+                library.ascending = true
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if trailing, active { Image(systemName: library.ascending ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .bold)) }
+                Text(title).fontWeight(active ? .bold : .medium)
+                if !trailing, active { Image(systemName: library.ascending ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .bold)) }
+            }
+            .foregroundStyle(active ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ordenar por \(title)")
+    }
+
+    /// Clic: solo esa fila. ⌘ clic: la añade o la quita. ⇧ clic: el tramo desde la última pulsada.
+    private func click(_ id: Int64, in songs: [Song]) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift), let anchor, let from = songs.firstIndex(where: { $0.id == anchor }), let to = songs.firstIndex(where: { $0.id == id }) {
+            let range = songs[min(from, to)...max(from, to)].map(\.id)
+            if flags.contains(.command) { selection.formUnion(range) } else { selection = Set(range) }
+            return
+        }
+        if flags.contains(.command) {
+            if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+        } else {
+            selection = [id]
+        }
+        anchor = id
+    }
+
+    @ViewBuilder private func contextMenu(ids: Set<Song.ID>, songs: [Song]) -> some View {
+        let chosen = songs.filter { ids.contains($0.id) }
+        if !chosen.isEmpty {
+            Button("Agregar al comienzo de la cola") {
+                model.mixer.add(chosen, mode: .prepend)
+                model.panel = nil
+            }
+            Button("Agregar al final de la cola") {
+                model.mixer.add(chosen, mode: .append)
+                model.panel = nil
+            }
+            Menu("Agregar a playlist") {
+                ForEach(model.playlists) { playlist in
+                    Button("\(playlist.name) (\(playlist.songCount))") { model.addToPlaylist(playlist, songIDs: chosen.map(\.id)) }
+                }
+                if !model.playlists.isEmpty { Divider() }
+                Button("Crear nueva playlist") {
+                    let ids = chosen.map(\.id)
+                    model.prompt(title: "Crear nueva playlist", placeholder: "Nombre", initial: AppModel.defaultPlaylistName(), confirm: "Crear") { name in
+                        _ = model.savePlaylist(name: name, songIDs: ids, message: "Playlist creada")
+                    }
+                }
+            }
+            if chosen.count > 1 {
+                Divider()
+                Button("Editar \(chosen.count) canciones") { model.panel = .batch(chosen.map(\.id)) }
+            }
+            if chosen.count == 1, let song = chosen.first {
+                Divider()
+                Button("Cargar en deck A") { model.mixer.load(song, into: model.audio.deckA) }.disabled(!model.mixer.canLoad(into: model.audio.deckA))
+                Button("Cargar en deck B") { model.mixer.load(song, into: model.audio.deckB) }.disabled(!model.mixer.canLoad(into: model.audio.deckB))
+                Divider()
+                Button("Info") { model.panel = .edit(song.id) }
+                Button("Editar marcas en la onda") { model.panel = .wave(song.id) }
+                Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([song.fileURL]) }
+                Divider()
+                Button("Eliminar", role: .destructive) { confirmDelete(song) }
+            }
+        }
+    }
+}
+
+/// Fila de la lista de canciones.
+private struct LibraryRow: View {
+    let song: Song
+    let selected: Bool
+    let missing: Bool
+    let model: AppModel
+    let onClick: () -> Void
+    let onOpen: () -> Void
+    @State private var hovering = false
+
+    private typealias Column = LibraryPanel.Column
+
+    var body: some View {
+        HStack(spacing: 0) {
+            PreviewCell(song: song, model: model).frame(width: Column.actions, alignment: .leading)
+            HStack(spacing: 6) {
+                Text(song.name).lineLimit(1)
+                if missing {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        .tip("Falta el archivo de audio").accessibilityLabel("Falta el archivo de audio")
+                }
+                if song.hasNote {
+                    Image(systemName: "doc.text").foregroundStyle(.secondary).tip(song.note ?? "")
+                }
+                if song.isRecent {
+                    Text("Reciente").fontWeight(.semibold)
+                        .padding(.horizontal, 7).padding(.vertical, 1)
+                        .background(Color.yellow.opacity(0.35), in: Capsule())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                ForEach(Array(song.artists.enumerated()), id: \.element.id) { index, artist in
+                    Button(artist.name + (index < song.artists.count - 1 ? "," : "")) { model.library.showOnly(artistID: artist.id) }
+                        .buttonStyle(.plain)
+                }
+                if let cantante = song.cantante { Text("con \(cantante)").foregroundStyle(.secondary) }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(song.durationText).monospacedDigit().frame(width: Column.duration, alignment: .trailing)
+            Text("\(song.playCount)").monospacedDigit().frame(width: Column.plays, alignment: .trailing)
+            DeckLoadButtons(song: song, model: model).frame(width: Column.decks, alignment: .center)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(selected ? model.theme.primary.opacity(0.20) : hovering ? Color.primary.opacity(0.05) : .clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(Ink.gray(0.92)).frame(height: 1) }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(count: 2, perform: onOpen)
+        .simultaneousGesture(TapGesture().onEnded(onClick))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(song.name), \(song.artistsJoined)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Botón de pre-escucha (mantener pulsado) y acceso al editor de onda.
+struct PreviewCell: View {
+    let song: Song
+    // El modelo se pasa a mano: las celdas pueden quedarse sin entorno al refrescarse.
+    let model: AppModel
+
+    var body: some View {
+        let active = model.audio.preview.source == "library-\(song.id)"
+        HStack(spacing: 4) {
+            // La posición horizontal del clic dentro del botón decide desde dónde suena.
+            HoldButton(onPress: { ratio in
+                model.audio.preview.start(song: song, source: "library-\(song.id)", ratio: ratio)
+            }, onRelease: { model.audio.preview.stop() }) {
+                Image(systemName: "headphones").foregroundStyle(active ? Ink.onAccent : Color.primary)
+            }
+            .frame(width: 30, height: 22)
+            .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 5))
+            .accessibilityLabel("Pre-escucha de \(song.name)")
+
+            Button { model.panel = .wave(song.id) } label: {
+                Image(systemName: "waveform").foregroundStyle(Color.primary)
+                    .frame(width: 30, height: 22)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Editar marcas de \(song.name)")
+        }
+        .tip("Audífonos: mantén pulsado para escuchar (el punto donde pulses define desde dónde). Onda: editar marcas de inicio y fin.")
+    }
+}
+
+/// Lista de filtros con casillas (artistas o etiquetas).
+struct FilterList: View {
+    let title: String
+    let items: [(id: Int64, name: String)]
+    @Binding var deselected: Set<Int64>
+    @Binding var mode: MatchMode
+    @Binding var filter: String
+    let onAll: (Bool) -> Void
+    let onNone: () -> Void
+    let onSolo: (Int64) -> Void
+    let model: AppModel
+
+    var body: some View {
+        let query = filter.trimmed.normalizedForSearch
+        let visible = query.isEmpty ? items : items.filter { $0.name.normalizedForSearch.contains(query) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(.gl(.headline))
+                Text("\(items.count - items.filter { deselected.contains($0.id) }.count)/\(items.count)").foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                Spacer(minLength: 4)
+                // ⌥ clic en "Todos" incluye también las etiquetas excluidas en Ajustes.
+                ButtonGroup {
+                    Button { onAll(NSEvent.modifierFlags.contains(.option)) } label: { GroupLabel("Todos") }
+                        .tip("Marcar todos")
+                    GroupDivider()
+                    Button(action: onNone) { GroupLabel("Ninguno") }
+                        .tip("Desmarcar todos")
+                }
+            }
+            .lineLimit(1)
+            if model.settings.showAdvanced {
+                HStack(spacing: 8) {
+                    InputField(placeholder: "Filtrar", text: $filter)
+                    Picker("", selection: $mode) {
+                        Text("Unión").tag(MatchMode.any)
+                        Text("Intersección").tag(MatchMode.all)
+                    }
+                    .pickerStyle(.segmented).fixedSize().labelsHidden()
+                }
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(visible, id: \.id) { item in
+                        FilterRow(name: item.name, isOn: !deselected.contains(item.id), solo: model.isOptionDown) {
+                            if NSEvent.modifierFlags.contains(.option) {
+                                onSolo(item.id)
+                            } else if deselected.contains(item.id) {
+                                deselected.remove(item.id)
+                            } else {
+                                deselected.insert(item.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct FilterRow: View {
+    let name: String
+    let isOn: Bool
+    let solo: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            CheckMark(isOn: isOn, size: 17)
+            Text(name).lineLimit(1)
+            Spacer(minLength: 0)
+            if solo && hovering { Text("SOLO").fontWeight(.bold).foregroundStyle(.tint) }
+        }
+        .padding(.horizontal, 4)
+        .frame(height: 27)
+        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(isOn ? "activado" : "desactivado")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, action)
+    }
+}
+
+/// Formato de lo que se arrastra desde la biblioteca hacia la cola.
+enum LibraryDrag {
+    private static let prefix = "salsamania-songs:"
+
+    static func payload(_ ids: [Int64]) -> String { prefix + ids.map(String.init).joined(separator: ",") }
+
+    static func songIDs(from text: String) -> [Int64] {
+        guard text.hasPrefix(prefix) else { return [] }
+        return text.dropFirst(prefix.count).split(separator: ",").compactMap { Int64($0) }
+    }
+}
+
+struct HistoryPanel: View {
+    @Environment(AppModel.self) private var model
+    @State private var selection: Set<HistoryEntry.ID> = []
+
+    private var chosen: [Song] { model.history.filter { selection.contains($0.id) }.map(\.song) }
+
+    private func add(_ mode: AddMode) {
+        guard !chosen.isEmpty else { return }
+        model.mixer.add(chosen, mode: mode, ignoreMarks: mode != .random && NSEvent.modifierFlags.contains(.option))
+        selection = []
+        model.panel = nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(title: "Historial")
+            HStack(spacing: 8) {
+                ButtonGroup {
+                    if model.mixer.queue.isEmpty {
+                        Button { add(.prepend) } label: { GroupLabel("Agregar") }.disabled(selection.isEmpty)
+                        GroupDivider()
+                        Button { add(.random) } label: { GroupLabel("Aleatorio") }.disabled(selection.count < 2)
+                    } else {
+                        Button { add(.prepend) } label: { GroupLabel("Al comienzo") }.disabled(selection.isEmpty)
+                        GroupDivider()
+                        Button { add(.append) } label: { GroupLabel("Al final") }.disabled(selection.isEmpty)
+                    }
+                }
+                Spacer()
+                Text("\(model.history.count) canciones recientes").foregroundStyle(.secondary)
+            }
+            Table(model.history, selection: $selection) {
+                TableColumn("Hora") { entry in
+                    Text(entry.playedAt, format: .dateTime.day().month(.abbreviated).hour().minute()).foregroundStyle(.secondary)
+                }
+                .width(130)
+                TableColumn("Título") { entry in Text(entry.song.name) }
+                TableColumn("Artista") { entry in Text(entry.song.artistsJoined) }
+                TableColumn("Decks") { entry in
+                    DeckLoadButtons(song: entry.song, model: model)
+                }
+                .width(112)
+            }
+            .overlay {
+                if model.history.isEmpty { Text("No hay canciones en historial.").foregroundStyle(.secondary) }
+            }
+        }
+        .padding(20)
+    }
+}
+
+/// Grupo "cargar en deck A | B" de las listas de biblioteca e historial.
+/// Es deliberadamente ligero (sin estados propios por botón): hay uno por cada fila visible.
+struct DeckLoadButtons: View {
+    let song: Song
+    let model: AppModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        HStack(spacing: 0) {
+            button(model.audio.deckA)
+            Rectangle().fill(Ink.gray(0.70)).frame(width: 1, height: 16)
+            button(model.audio.deckB)
+        }
+        .buttonStyle(.plain)
+        .background(shape.fill(Ink.gray(1)))
+        .overlay(shape.strokeBorder(Ink.gray(0.68), lineWidth: 1))
+        .tip("Cargar la canción en un deck")
+    }
+
+    private func button(_ deck: Deck) -> some View {
+        let enabled = model.mixer.canLoad(into: deck)
+        return Button {
+            model.mixer.load(song, into: deck)
+        } label: {
+            HStack(spacing: 4) {
+                Image("IconLoad").resizable().frame(width: 16, height: 16)
+                Text(deck.name).fontWeight(.semibold)
+            }
+            .foregroundStyle(Ink.gray(0.12))
+            .opacity(enabled ? 1 : 0.4)
+            .padding(.horizontal, 9).frame(height: 24).contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .accessibilityLabel("Cargar \(song.name) en el deck \(deck.name)")
+    }
+}

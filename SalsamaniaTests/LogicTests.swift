@@ -1,0 +1,301 @@
+import XCTest
+@testable import Salsamania
+
+/// Pruebas de la lógica que no necesita audio ni la base de datos real.
+final class LogicTests: XCTestCase {
+    private func song(_ id: Int64, _ name: String, artists: [Int64] = [], tags: [Int64] = [], plays: Int = 0) -> Song {
+        Song(id: id, ytid: "y\(id)", folder: "m1", name: name, duration: 200, start: nil, end: nil, speed: 0, durationOriginal: "",
+             createdAt: Date(timeIntervalSince1970: 0), playCount: plays, cantante: nil, compositor: nil, note: nil, coverZoom: 0,
+             artists: artists.map { Artist(id: $0, name: "Artista \($0)") }, tags: tags.map { Tag(id: $0, name: "tag\($0)") })
+    }
+
+    private func filter(_ songs: [Song], artists: Set<Int64> = [1, 2], allArtists: Bool = true, tags: Set<Int64>, allTags: Bool = false,
+                        mode: MatchMode = .any, untagged: Bool = true, query: String = "") -> [Int64] {
+        Library.filter(songs, artistIDs: artists, allArtists: allArtists, artistMode: .any, tagIDs: tags, allTags: allTags, tagMode: mode,
+                       includeUntagged: untagged, query: query) { $0.searchKey }.map(\.id)
+    }
+
+    // MARK: - Cola
+
+    func testMoveKeepsRelativeOrder() {
+        let items = [1, 2, 3, 4, 5]
+        XCTAssertEqual(QueueOps.move(items, selected: { [2, 4].contains($0) }, to: 0), [2, 4, 1, 3, 5])
+        XCTAssertEqual(QueueOps.move(items, selected: { [2, 4].contains($0) }, to: 5), [1, 3, 5, 2, 4])
+        XCTAssertEqual(QueueOps.move(items, selected: { $0 == 1 }, to: 3), [2, 3, 1, 4, 5])
+        XCTAssertEqual(QueueOps.move(items, selected: { $0 == 9 }, to: 2), items)
+        XCTAssertEqual(QueueOps.move(items, selected: { $0 == 5 }, to: 99), items)
+    }
+
+    func testShiftBlock() {
+        let items = [1, 2, 3, 4, 5]
+        XCTAssertEqual(QueueOps.shift(items, selected: { $0 == 3 }, by: -1), [1, 3, 2, 4, 5])
+        XCTAssertEqual(QueueOps.shift(items, selected: { $0 == 3 }, by: 1), [1, 2, 4, 3, 5])
+        XCTAssertEqual(QueueOps.shift(items, selected: { $0 == 1 }, by: -1), items)
+        XCTAssertEqual(QueueOps.shift(items, selected: { $0 == 5 }, by: 1), items)
+        XCTAssertEqual(QueueOps.shift(items, selected: { [2, 3].contains($0) }, by: 1), [1, 4, 2, 3, 5])
+    }
+
+    func testLeastPlayedFirstIsStable() {
+        let items = [("a", 3), ("b", 0), ("c", 3), ("d", 1)]
+        XCTAssertEqual(QueueOps.leastPlayedFirst(items) { $0.1 }.map(\.0), ["b", "d", "a", "c"])
+    }
+
+    // MARK: - Filtros de la biblioteca
+
+    func testUntaggedSongStaysVisibleWithOnlyExcludedTags() {
+        let songs = [song(1, "Con etiqueta", artists: [1], tags: [10]), song(2, "Sin etiqueta", artists: [1]), song(3, "Excluida", artists: [1], tags: [99])]
+        XCTAssertEqual(filter(songs, tags: [10]), [1, 2])
+        // Si el usuario está filtrando por etiqueta a propósito, la que no tiene etiquetas no aparece.
+        XCTAssertEqual(filter(songs, tags: [10], untagged: false), [1])
+    }
+
+    func testTagModes() {
+        let songs = [song(1, "A", tags: [10]), song(2, "B", tags: [10, 20]), song(3, "C", tags: [30])]
+        XCTAssertEqual(filter(songs, tags: [10, 20]), [1, 2])
+        XCTAssertEqual(filter(songs, tags: [10, 20], mode: .all), [2])
+        XCTAssertEqual(filter(songs, tags: []), [])
+    }
+
+    func testSearchIgnoresAccentsAndCase() {
+        let songs = [song(1, "Canción del Mariachi", tags: [10]), song(2, "Otra", tags: [10])]
+        XCTAssertEqual(filter(songs, tags: [10], allTags: true, query: "cancion".normalizedForSearch), [1])
+        XCTAssertEqual(filter(songs, tags: [10], allTags: true, query: "MARIACHI".normalizedForSearch), [1])
+    }
+
+    // MARK: - Enlaces y artistas
+
+    func testVideoID() {
+        XCTAssertEqual(Metadata.videoID(from: "https://music.youtube.com/watch?v=tdS3ijuqxW4&list=RDAMVMtdS3ijuqxW4"), "tdS3ijuqxW4")
+        XCTAssertEqual(Metadata.videoID(from: "https://youtu.be/tdS3ijuqxW4?si=abc"), "tdS3ijuqxW4")
+        XCTAssertEqual(Metadata.videoID(from: "https://www.youtube.com/shorts/tdS3ijuqxW4"), "tdS3ijuqxW4")
+        XCTAssertNil(Metadata.videoID(from: "https://example.com/watch?v=tdS3ijuqxW4"))
+        XCTAssertNil(Metadata.videoID(from: "https://www.youtube.com/watch?v=corto"))
+    }
+
+    func testYouTubeMusicCoverPage() {
+        XCTAssertEqual(CoverResolver.youtubeMusicPage(videoID: "tdS3ijuqxW4")?.absoluteString,
+                       "https://music.youtube.com/watch?v=tdS3ijuqxW4&list=RDAMVMtdS3ijuqxW4")
+    }
+
+    func testSplitArtists() {
+        XCTAssertEqual(Metadata.splitArtists("Héctor Lavoe - Topic"), ["Héctor Lavoe"])
+        XCTAssertEqual(Metadata.splitArtists("Wisin & Yandel feat. Romeo Santos"), ["Wisin", "Yandel", "Romeo Santos"])
+        XCTAssertEqual(Metadata.splitArtists("Grupo Niche, grupo niche"), ["Grupo Niche"])
+    }
+
+    func testArtistMatcher() {
+        let artists = [Artist(id: 1, name: "Richie Ray & Bobby Cruz"), Artist(id: 2, name: "Grupo Niche")]
+        XCTAssertEqual(ArtistMatcher.match("grupo niche", in: artists)?.artist.id, 2)
+        XCTAssertEqual(ArtistMatcher.match("grupo niche", in: artists)?.exact, true)
+        XCTAssertEqual(ArtistMatcher.match("Richie Ray y Bobby Cruz", in: artists)?.artist.id, 1)
+        XCTAssertNil(ArtistMatcher.match("Los Hermanos Lebrón", in: artists))
+    }
+
+    func testLibraryDragPayload() {
+        XCTAssertEqual(LibraryDrag.songIDs(from: LibraryDrag.payload([3, 1, 2])), [3, 1, 2])
+        XCTAssertEqual(LibraryDrag.songIDs(from: "texto cualquiera"), [])
+    }
+
+    // MARK: - Datos
+
+    func testSQLDate() {
+        let date = SQLDate.date("2025-04-28 14:56:48.930 +00:00")
+        XCTAssertEqual(SQLDate.string(date), "2025-04-28 14:56:48.930 +00:00")
+        XCTAssertEqual(SQLDate.date("no es una fecha"), .distantPast)
+        XCTAssertEqual(SQLDate.date(nil), .distantPast)
+    }
+
+    func testBackupRetention() {
+        // 8 copias de hoy y una por día de los 20 días anteriores.
+        var names = (0..<8).map { String(format: "salsamania-2026-11-29T%02d-00-00.sqlite", 10 + $0) }
+        names += (1...20).map { day -> String in
+            let d = 29 - day
+            return d > 0 ? String(format: "salsamania-2026-11-%02dT09-00-00.sqlite", d) : String(format: "salsamania-2026-10-%02dT09-00-00.sqlite", 31 + d)
+        }
+        let deleted = Set(Database.backupsToDelete(names))
+        let kept = names.filter { !deleted.contains($0) }.sorted(by: >)
+        // Las 5 más recientes de hoy + la última de cada uno de los 13 días anteriores.
+        XCTAssertEqual(kept.count, 18)
+        XCTAssertEqual(kept.first, "salsamania-2026-11-29T17-00-00.sqlite")
+        XCTAssertTrue(deleted.contains("salsamania-2026-11-29T10-00-00.sqlite"))
+        XCTAssertTrue(kept.contains("salsamania-2026-11-16T09-00-00.sqlite"))
+        XCTAssertTrue(deleted.contains("salsamania-2026-11-15T09-00-00.sqlite"))
+    }
+
+    func testSongFormat() {
+        XCTAssertEqual(Song.format(seconds: 0), "00:00")
+        XCTAssertEqual(Song.format(seconds: 125.4), "02:05")
+        XCTAssertEqual(Song.format(seconds: -3), "00:00")
+    }
+}
+
+/// Pruebas del armado de sets, el tempo y la tonalidad.
+final class MixLogicTests: XCTestCase {
+    private func song(_ id: Int64, tag: Int64, artist: Int64, seconds: Int = 180, plays: Int = 0, bpm: Double? = nil) -> Song {
+        var s = Song(id: id, ytid: "y\(id)", folder: "m1", name: "Canción \(id)", duration: seconds, start: nil, end: nil, speed: 0,
+                     durationOriginal: "", createdAt: Date(timeIntervalSince1970: 0), playCount: plays, cantante: nil, compositor: nil,
+                     note: nil, coverZoom: 0, artists: [Artist(id: artist, name: "Artista \(artist)")], tags: [Tag(id: tag, name: "tag\(tag)")])
+        s.bpm = bpm
+        return s
+    }
+
+    func testSetBlocksReachTargetWithoutRepeating() {
+        let songs = (1...20).map { song(Int64($0), tag: 1, artist: Int64($0)) } + (21...30).map { song(Int64($0), tag: 2, artist: Int64($0)) }
+        let groups = SetBuilder.build(songs: songs, blocks: [.init(tagID: 1, minutes: 15), .init(tagID: 2, minutes: 9), .init(tagID: 1, minutes: 6)],
+                                      options: .init(measure: .minutes))
+        XCTAssertEqual(groups.map(\.count), [5, 3, 2])
+        let ids = groups.flatMap { $0 }.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        XCTAssertTrue(groups[1].allSatisfy { $0.tags.first?.id == 2 })
+    }
+
+    func testSetPrefersLeastPlayedAndAvoidsSameArtist() {
+        let songs = [song(1, tag: 1, artist: 7, plays: 9), song(2, tag: 1, artist: 7, plays: 0), song(3, tag: 1, artist: 7, plays: 1), song(4, tag: 1, artist: 8, plays: 5)]
+        let chosen = SetBuilder.build(songs: songs, blocks: [.init(tagID: 1, minutes: 9)], options: .init(measure: .minutes))[0]
+        // La menos reproducida primero; la segunda no puede ser del mismo artista si hay otra opción.
+        XCTAssertEqual(chosen.map(\.id), [2, 4, 3])
+    }
+
+    func testSetRespectsExclusionsAndShortPools() {
+        let songs = [song(1, tag: 1, artist: 1), song(2, tag: 1, artist: 2)]
+        let chosen = SetBuilder.build(songs: songs, blocks: [.init(tagID: 1, minutes: 60)], options: .init(measure: .minutes), excluding: [1])[0]
+        XCTAssertEqual(chosen.map(\.id), [2])
+    }
+
+    func testSetSortsByTempo() {
+        let songs = [song(1, tag: 1, artist: 1, bpm: 120), song(2, tag: 1, artist: 2, bpm: 90), song(3, tag: 1, artist: 3, bpm: nil)]
+        var options = SetBuilder.Options()
+        options.sortByTempo = true
+        options.measure = .minutes
+        XCTAssertEqual(SetBuilder.build(songs: songs, blocks: [.init(tagID: 1, minutes: 9)], options: options)[0].map(\.id), [2, 1, 3])
+    }
+
+    func testSetBlocksByNumberOfSongs() {
+        let songs = (1...20).map { song(Int64($0), tag: 1, artist: Int64($0)) } + (21...22).map { song(Int64($0), tag: 2, artist: Int64($0)) }
+        // Por defecto los bloques se miden en canciones; los minutos no cuentan.
+        let groups = SetBuilder.build(songs: songs, blocks: [.init(tagID: 1, minutes: 5, songs: 4), .init(tagID: 2, minutes: 5, songs: 6), .init(tagID: 1, minutes: 5, songs: 1)],
+                                      options: .init())
+        // El segundo bloque se queda corto: solo hay dos canciones con esa etiqueta.
+        XCTAssertEqual(groups.map(\.count), [4, 2, 1])
+        let ids = groups.flatMap { $0 }.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testSetRepeatsBlocksUntilSongsRunOut() {
+        let songs = (1...20).map { song(Int64($0), tag: 1, artist: Int64($0)) } + (21...25).map { song(Int64($0), tag: 2, artist: Int64($0)) }
+        var options = SetBuilder.Options()
+        options.repeatBlocks = true
+        let groups = SetBuilder.build(songs: songs, blocks: [.init(tagID: 1, minutes: 5, songs: 3), .init(tagID: 2, minutes: 5, songs: 2)], options: options)
+        // Tres vueltas; en la tercera el segundo bloque solo consigue una canción y el set termina ahí.
+        XCTAssertEqual(groups.map(\.count), [3, 2, 3, 2, 3, 1])
+        let ids = groups.flatMap { $0 }.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testTempoSyncFactor() {
+        XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
+        // Tempo detectado al doble: se compara con la mitad.
+        XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 95, incoming: 184), 190.0 / 184.0, accuracy: 0.0001)
+        // Demasiada diferencia: no se toca la velocidad.
+        XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 125), 1)
+        XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 0, incoming: 100), 1)
+    }
+
+    func testKeyFromChromaAndCamelot() {
+        // Acorde de Do mayor muy marcado (Do, Mi, Sol) con algo de las demás notas de su escala.
+        var chroma = [Double](repeating: 0.2, count: 12)
+        for (note, weight) in [(0, 5.0), (4, 3.5), (7, 4.0), (2, 1.5), (5, 1.5), (9, 1.5), (11, 1.0)] { chroma[note] = weight }
+        XCTAssertEqual(TrackAnalysis.key(fromChroma: chroma), "C")
+        XCTAssertEqual(TrackAnalysis.camelot(for: "C"), "8B")
+        XCTAssertEqual(TrackAnalysis.camelot(for: "Am"), "8A")
+        XCTAssertTrue(TrackAnalysis.keysAreCompatible("C", "Am"))
+        XCTAssertTrue(TrackAnalysis.keysAreCompatible("C", "G"))
+        XCTAssertTrue(TrackAnalysis.keysAreCompatible("B", "E"))
+        XCTAssertFalse(TrackAnalysis.keysAreCompatible("C", "F#"))
+    }
+
+    func testBPMOfSyntheticClickTrack() {
+        // Pulsos cortos a 120 por minuto durante 40 s, a 11025 Hz.
+        let rate = 11025.0
+        var samples = [Float](repeating: 0, count: Int(rate * 40))
+        let period = Int(rate * 0.5)
+        var position = 0
+        while position + 200 < samples.count {
+            for i in 0..<200 { samples[position + i] = sin(Float(i) * 0.6) * (1 - Float(i) / 200) }
+            position += period
+        }
+        let bpm = TrackAnalysis.estimateBPM(samples: samples, rate: rate)
+        XCTAssertNotNil(bpm)
+        XCTAssertEqual(bpm ?? 0, 120, accuracy: 1.5)
+    }
+}
+
+final class PlaylistDownloadTests: XCTestCase {
+    func testPlaylistIDFromLinks() {
+        XCTAssertEqual(DownloadManager.playlistID(from: "https://music.youtube.com/playlist?list=PLabc123"), "PLabc123")
+        XCTAssertEqual(DownloadManager.playlistID(from: "https://www.youtube.com/watch?v=tdS3ijuqxW4&list=PLxyz"), "PLxyz")
+        XCTAssertNil(DownloadManager.playlistID(from: "https://www.youtube.com/watch?v=tdS3ijuqxW4"))
+        XCTAssertNil(DownloadManager.playlistID(from: "https://example.com/playlist?list=PLabc"))
+        XCTAssertNil(DownloadManager.playlistID(from: "https://music.youtube.com/watch?v=tdS3ijuqxW4&list=RDAMVMtdS3ijuqxW4"))
+    }
+
+    func testParsePlaylistSkipsUnavailableAndDuplicates() {
+        let json = """
+        {"title": "Fiesta", "entries": [
+          {"id": "aaaaaaaaaaa", "title": "primera canción", "uploader": "Grupo Niche - Topic", "duration": 245.0},
+          {"id": "bbbbbbbbbbb", "title": "[Private video]"},
+          {"id": "aaaaaaaaaaa", "title": "primera canción", "uploader": "Grupo Niche"},
+          {"id": "ccccccccccc", "title": "Otra", "channel": "Joe Arroyo", "duration": 180},
+          {"id": "corto", "title": "Id inválido"}
+        ]}
+        """
+        let parsed = DownloadManager.parsePlaylist(json: Data(json.utf8))
+        XCTAssertEqual(parsed?.title, "Fiesta")
+        XCTAssertEqual(parsed?.entries.map(\.id), ["aaaaaaaaaaa", "ccccccccccc"])
+        XCTAssertEqual(parsed?.entries.first?.title, "Primera canción")
+        XCTAssertEqual(parsed?.entries.first?.seconds, 245)
+        XCTAssertEqual(parsed?.entries.last?.uploader, "Joe Arroyo")
+        XCTAssertNil(DownloadManager.parsePlaylist(json: Data("no es json".utf8)))
+    }
+
+    func testDownloadedSongKeepsPlaylistOrder() {
+        let order = ["a", "b", "c", "d"]
+        let ids: [String: Int64] = ["a": 1, "b": 2, "c": 3, "d": 4]
+        let lookup: (String) -> Int64? = { ids[$0] }
+        // Llegan desordenadas: c, a, d, b.
+        var list = DownloadManager.placing(3, videoID: "c", order: order, in: [], songIDFor: lookup)
+        list = DownloadManager.placing(1, videoID: "a", order: order, in: list, songIDFor: lookup)
+        list = DownloadManager.placing(4, videoID: "d", order: order, in: list, songIDFor: lookup)
+        list = DownloadManager.placing(2, videoID: "b", order: order, in: list, songIDFor: lookup)
+        XCTAssertEqual(list, [1, 2, 3, 4])
+        // Una playlist que ya tenía otras canciones las conserva delante.
+        XCTAssertEqual(DownloadManager.placing(2, videoID: "b", order: order, in: [9, 8], songIDFor: lookup), [9, 8, 2])
+        XCTAssertEqual(DownloadManager.placing(1, videoID: "a", order: order, in: [9, 8, 2], songIDFor: lookup), [9, 8, 1, 2])
+        // Sin duplicar.
+        XCTAssertEqual(DownloadManager.placing(2, videoID: "b", order: order, in: [1, 2], songIDFor: lookup), [1, 2])
+    }
+}
+
+final class PlaylistEditingTests: XCTestCase {
+    func testMoving() {
+        let list = ["a", "b", "c", "d"]
+        XCTAssertEqual(PlaylistEditing.moving(list, from: 0, to: 4), ["b", "c", "d", "a"])
+        XCTAssertEqual(PlaylistEditing.moving(list, from: 3, to: 0), ["d", "a", "b", "c"])
+        XCTAssertEqual(PlaylistEditing.moving(list, from: 1, to: 3), ["a", "c", "b", "d"])
+        // Soltar justo encima o justo debajo de sí misma no cambia nada.
+        XCTAssertEqual(PlaylistEditing.moving(list, from: 1, to: 1), list)
+        XCTAssertEqual(PlaylistEditing.moving(list, from: 1, to: 2), list)
+        XCTAssertEqual(PlaylistEditing.moving(list, from: 9, to: 0), list)
+    }
+
+    func testDropIndex() {
+        XCTAssertEqual(PlaylistEditing.dropIndex(from: 2, translation: 36, rowHeight: 36, count: 5), 4)
+        XCTAssertEqual(PlaylistEditing.dropIndex(from: 2, translation: -36, rowHeight: 36, count: 5), 1)
+        XCTAssertEqual(PlaylistEditing.dropIndex(from: 0, translation: -500, rowHeight: 36, count: 5), 0)
+        XCTAssertEqual(PlaylistEditing.dropIndex(from: 4, translation: 500, rowHeight: 36, count: 5), 5)
+    }
+
+    func testFoldIgnoresAccentsAndCase() {
+        XCTAssertTrue(PlaylistEditing.fold("La Rebelión").contains("rebelion"))
+    }
+}

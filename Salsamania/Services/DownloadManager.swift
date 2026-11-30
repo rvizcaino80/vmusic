@@ -1,0 +1,329 @@
+import Foundation
+import UserNotifications
+
+struct DownloadRequest {
+    var videoID: String
+    var title: String
+    var cantante: String?
+    var compositor: String?
+    var note: String?
+    var artistIDs: [Int64]
+    var tagIDs: [Int64]
+    var coverURL: URL?
+    /// Playlist a la que se agrega la canción al terminar de descargarse.
+    var playlist: PlaylistTarget? = nil
+}
+
+/// Playlist de destino de una descarga y el orden original de la lista de YouTube (identificadores de video).
+struct PlaylistTarget {
+    var id: Int64
+    var order: [String]
+}
+
+struct DownloadTask: Identifiable {
+    enum State: Equatable {
+        case queued, downloading, saving, done
+        case failed(String)
+    }
+
+    let id = UUID()
+    let videoID: String
+    let title: String
+    var state: State = .queued
+
+    var isActive: Bool { state == .queued || state == .downloading || state == .saving }
+    var isRunning: Bool { state == .downloading || state == .saving }
+}
+
+/// Descargas de YouTube / YouTube Music e importación de MP3 locales.
+@Observable
+final class DownloadManager {
+    private(set) var tasks: [DownloadTask] = []
+    @ObservationIgnored weak var model: AppModel?
+
+    var activeCount: Int { tasks.filter(\.isActive).count }
+
+    func dismiss(_ id: UUID) { tasks.removeAll { $0.id == id } }
+
+    private func update(_ id: UUID, _ state: DownloadTask.State) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].state = state
+    }
+
+    // MARK: - Descarga
+
+    /// Descargas simultáneas como máximo; el resto espera en cola.
+    private static let maxConcurrent = 2
+    @ObservationIgnored private var waiting: [(id: UUID, request: DownloadRequest)] = []
+
+    func start(_ request: DownloadRequest) {
+        guard let model else { return }
+        let alreadyRunning = tasks.contains { $0.videoID == request.videoID && $0.isActive }
+        let task = DownloadTask(videoID: request.videoID, title: request.title)
+        tasks.insert(task, at: 0)
+        if alreadyRunning {
+            update(task.id, .failed("Esa canción ya se está descargando"))
+            return
+        }
+        if (try? model.db.songExists(ytid: request.videoID)) == true {
+            update(task.id, .failed("Esa canción ya está en la biblioteca"))
+            return
+        }
+        waiting.append((task.id, request))
+        pump()
+    }
+
+    /// Arranca las descargas en espera mientras haya hueco.
+    private func pump() {
+        while tasks.filter(\.isRunning).count < Self.maxConcurrent, !waiting.isEmpty {
+            let next = waiting.removeFirst()
+            // Pudo cerrarse desde la lista antes de empezar.
+            guard let task = tasks.first(where: { $0.id == next.id }) else { continue }
+            update(task.id, .downloading)
+            run(task, next.request)
+        }
+    }
+
+    private func run(_ task: DownloadTask, _ request: DownloadRequest) {
+        guard let model else { return }
+        Task { @MainActor in
+            var downloaded: URL?
+            var saved = false
+            do {
+                let folder = Tools.randomFolder()
+                let dest = try await Self.download(videoID: request.videoID, folder: folder)
+                downloaded = dest
+                update(task.id, .saving)
+                guard let duration = Tools.audioDuration(dest) else { throw ToolError(message: "No se pudo leer la duración del mp3") }
+                let id = try model.db.insertSong(ytid: request.videoID, folder: folder, name: request.title, duration: duration,
+                                                 cantante: request.cantante, compositor: request.compositor, note: request.note,
+                                                 artistIDs: request.artistIDs, tagIDs: request.tagIDs)
+                saved = true
+                if let target = request.playlist { addToPlaylist(songID: id, videoID: request.videoID, target: target) }
+                var cover: (data: Data, ext: String)?
+                if let coverURL = request.coverURL { cover = await CoverResolver.fetch(coverURL) }
+                if cover == nil { cover = await CoverResolver.youtubeMusic(videoID: request.videoID) }
+                if let cover { CoverStore.shared.save(data: cover.data, ytid: request.videoID, ext: cover.ext) }
+                model.library.reload(refreshRecent: true)
+                if let song = model.library.song(id) {
+                    await Tools.writeID3(song)
+                    model.analyzer.analyze(song)
+                }
+                update(task.id, .done)
+                notify(title: "Descarga completada", body: request.title)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                    guard let self, self.tasks.first(where: { $0.id == task.id })?.state == .done else { return }
+                    self.dismiss(task.id)
+                }
+            } catch {
+                // Si no llegó a guardarse en la biblioteca, no se deja el MP3 suelto en la carpeta de música.
+                if !saved, let downloaded { try? FileManager.default.removeItem(at: downloaded) }
+                update(task.id, .failed(error.localizedDescription))
+            }
+            pump()
+        }
+    }
+
+    /// Dónde va una canción recién descargada dentro de la playlist: justo después de la canción más
+    /// cercana que la precede en la lista original y ya está en la playlist; si no hay ninguna, al principio.
+    static func placing(_ songID: Int64, videoID: String, order: [String], in current: [Int64], songIDFor: (String) -> Int64?) -> [Int64] {
+        guard !current.contains(songID) else { return current }
+        var result = current
+        let position = order.firstIndex(of: videoID) ?? order.count
+        for previous in order[..<position].reversed() {
+            if let id = songIDFor(previous), let index = result.lastIndex(of: id) {
+                result.insert(songID, at: index + 1)
+                return result
+            }
+        }
+        // Sin anteriores: delante de la primera posterior que ya esté, o al final si la playlist tenía otras canciones.
+        for later in order.dropFirst(position + 1) {
+            if let id = songIDFor(later), let index = result.firstIndex(of: id) {
+                result.insert(songID, at: index)
+                return result
+            }
+        }
+        result.append(songID)
+        return result
+    }
+
+    private func addToPlaylist(songID: Int64, videoID: String, target: PlaylistTarget) {
+        guard let model else { return }
+        do {
+            // Pudo borrarse la playlist mientras se descargaba.
+            guard try model.db.playlistExists(id: target.id) else { return }
+            let current = try model.db.playlistSongIDs(id: target.id)
+            let updated = Self.placing(songID, videoID: videoID, order: target.order, in: current) { try? model.db.songID(ytid: $0) }
+            try model.db.setPlaylistSongs(id: target.id, songIDs: updated)
+            model.reloadPlaylists()
+        } catch {
+            model.report(error)
+        }
+    }
+
+    /// Descarga el audio, lo convierte a MP3 192k recortando silencios y normaliza la ganancia.
+    static func download(videoID: String, folder: String, saveAs name: String? = nil) async throws -> URL {
+        let fm = FileManager.default
+        let ytdlp = try Tools.require("yt-dlp")
+        let ffmpeg = try Tools.require("ffmpeg")
+        let work = fm.temporaryDirectory.appendingPathComponent("salsamania-dl-\(UUID().uuidString)")
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+
+        var args = ["--no-playlist"]
+        if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
+        args += ["-f", "bestaudio/best", "-o", work.appendingPathComponent("%(id)s.%(ext)s").path, "--rm-cache-dir", "-i",
+                 "--ffmpeg-location", ffmpeg.deletingLastPathComponent().path, "https://www.youtube.com/watch?v=\(videoID)"]
+        let result = try await Tools.run(ytdlp, args)
+        guard let source = (try? fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?
+            .first(where: { $0.lastPathComponent.hasPrefix(videoID) && $0.pathExtension != "part" }) else {
+            let detail = String(result.stderr.trimmed.suffix(400))
+            throw ToolError(message: detail.isEmpty ? "No se pudo descargar la canción" : detail)
+        }
+
+        let folderURL = Paths.musicDir.appendingPathComponent(folder)
+        try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let dest = folderURL.appendingPathComponent("\(name ?? videoID).mp3")
+        let trim = "areverse,atrim=start=0.2,silenceremove=start_periods=1:start_silence=0.1:start_threshold=0.02"
+        let convert = try await Tools.run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", source.path, "-vn", "-b:a", "192k", "-af", "\(trim),\(trim)", dest.path])
+        guard convert.status == 0, fm.fileExists(atPath: dest.path) else {
+            try? fm.removeItem(at: dest)
+            throw ToolError(message: "No se pudo convertir el audio: \(String(convert.stderr.trimmed.suffix(300)))")
+        }
+        // Normalización de ganancia por pista, sin clipping. Se espera a que termine antes de seguir.
+        if let aacgain = Paths.binary("aacgain") { _ = try? await Tools.run(aacgain, ["-r", "-k", dest.path], timeout: 120) }
+        return dest
+    }
+
+    // MARK: - Playlists
+
+    struct PlaylistEntry: Identifiable, Equatable {
+        let id: String
+        var title: String
+        var uploader: String
+        var seconds: Int
+    }
+
+    /// Identificador de playlist de un enlace de YouTube o YouTube Music (parámetro `list`).
+    static func playlistID(from text: String) -> String? {
+        guard let components = URLComponents(string: text.trimmed), let host = components.host?.lowercased(),
+              host.hasSuffix("youtube.com") || host.hasSuffix("youtu.be"),
+              let list = components.queryItems?.first(where: { $0.name == "list" })?.value, !list.isEmpty else { return nil }
+        // Las listas "RD…" son mezclas automáticas de YouTube: no tienen contenido fijo que descargar.
+        return list.hasPrefix("RD") ? nil : list
+    }
+
+    /// Interpreta la salida JSON de `yt-dlp --flat-playlist --dump-single-json`.
+    static func parsePlaylist(json data: Data) -> (title: String, entries: [PlaylistEntry])? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let raw = root["entries"] as? [[String: Any]] else { return nil }
+        var seen = Set<String>()
+        let entries: [PlaylistEntry] = raw.compactMap { item in
+            guard let id = item["id"] as? String, id.count == 11, seen.insert(id).inserted else { return nil }
+            let title = (item["title"] as? String ?? "").trimmed
+            // Vídeos privados o eliminados no se pueden descargar.
+            guard !title.isEmpty, title != "[Private video]", title != "[Deleted video]" else { return nil }
+            let uploader = (item["uploader"] as? String) ?? (item["channel"] as? String) ?? ""
+            return PlaylistEntry(id: id, title: Metadata.capitalizeFirst(title), uploader: uploader, seconds: Int((item["duration"] as? Double) ?? 0))
+        }
+        return (root["title"] as? String ?? "Playlist", entries)
+    }
+
+    /// Lee las canciones de una playlist sin descargar nada.
+    func fetchPlaylist(listID: String) async throws -> (title: String, entries: [PlaylistEntry]) {
+        let ytdlp = try Tools.require("yt-dlp")
+        var args = ["--flat-playlist", "--dump-single-json", "--no-warnings"]
+        if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
+        args.append("https://www.youtube.com/playlist?list=\(listID)")
+        let result = try await Tools.run(ytdlp, args, timeout: 120)
+        guard let parsed = Self.parsePlaylist(json: Data(result.stdout.utf8)), !parsed.entries.isEmpty else {
+            let detail = String(result.stderr.trimmed.suffix(300))
+            throw ToolError(message: detail.isEmpty ? "No se pudo leer la playlist" : detail)
+        }
+        return parsed
+    }
+
+    // MARK: - Importar MP3 local
+
+    func importMP3(file: URL, name: String, cantante: String?, compositor: String?, artistIDs: [Int64], tagIDs: [Int64]) async throws -> Int64 {
+        guard let model else { throw ToolError(message: "La app no está lista") }
+        let fm = FileManager.default
+        let ytid = "\(Int(Date().timeIntervalSince1970 * 1000))\(String(Int.random(in: 0..<Int(pow(36.0, 6))), radix: 36))"
+        let folder = Tools.randomFolder()
+        let folderURL = Paths.musicDir.appendingPathComponent(folder)
+        try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let dest = folderURL.appendingPathComponent("\(ytid).mp3")
+        var converted = false
+        if let ffmpeg = Paths.binary("ffmpeg"),
+           let result = try? await Tools.run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", file.path, "-vn", "-b:a", "192k", dest.path]) {
+            converted = result.status == 0 && fm.fileExists(atPath: dest.path)
+        }
+        if !converted {
+            try? fm.removeItem(at: dest)
+            try fm.copyItem(at: file, to: dest)
+        }
+        guard let duration = Tools.audioDuration(dest) else {
+            try? fm.removeItem(at: dest)
+            throw ToolError(message: "No se pudo leer la duración del mp3")
+        }
+        let id: Int64
+        do {
+            id = try model.db.insertSong(ytid: ytid, folder: folder, name: name, duration: duration, cantante: cantante,
+                                         compositor: compositor, note: nil, artistIDs: artistIDs, tagIDs: tagIDs)
+        } catch {
+            try? fm.removeItem(at: dest)
+            throw error
+        }
+        model.library.reload(refreshRecent: true)
+        if let song = model.library.song(id) { await Tools.writeID3(song) }
+        return id
+    }
+
+    // MARK: - Reparar canciones sin archivo
+
+    /// Vuelve a crear el archivo de audio de una canción descargándolo de un vídeo de YouTube.
+    func restoreAudio(for song: Song, fromVideo videoID: String) async throws {
+        _ = try await Self.download(videoID: videoID, folder: song.folder, saveAs: song.ytid)
+        await finishRestore(song)
+    }
+
+    /// Vuelve a crear el archivo de audio de una canción a partir de un archivo local.
+    func restoreAudio(for song: Song, fromFile file: URL) async throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: song.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var converted = false
+        if let ffmpeg = Paths.binary("ffmpeg"),
+           let result = try? await Tools.run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", file.path, "-vn", "-b:a", "192k", song.fileURL.path]) {
+            converted = result.status == 0 && fm.fileExists(atPath: song.fileURL.path)
+        }
+        if !converted {
+            try? fm.removeItem(at: song.fileURL)
+            try fm.copyItem(at: file, to: song.fileURL)
+        }
+        guard Tools.audioDuration(song.fileURL) != nil else {
+            try? fm.removeItem(at: song.fileURL)
+            throw ToolError(message: "Ese archivo no es un audio válido")
+        }
+        await finishRestore(song)
+    }
+
+    @MainActor private func finishRestore(_ song: Song) async {
+        // La onda guardada era de otro archivo.
+        try? FileManager.default.removeItem(at: Paths.peaks.appendingPathComponent("\(song.ytid).bin"))
+        await Tools.writeID3(song)
+        model?.library.checkFiles()
+    }
+
+    // MARK: - Notificaciones
+
+    private func notify(title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+}

@@ -1,0 +1,342 @@
+import SwiftUI
+
+// MARK: - Artistas y etiquetas
+
+/// Elemento de las listas de gestión (artista o etiqueta).
+private struct ManagedItem: Identifiable, Equatable {
+    let id: Int64
+    let name: String
+    let songs: Int
+}
+
+/// Lista de gestión común: buscar, crear, renombrar en línea, ver canciones y eliminar.
+private struct ManageList: View {
+    let title: String
+    let singular: String
+    let items: [ManagedItem]
+    var hint: String = ""
+    let onCreate: (String) -> Void
+    let onRename: (ManagedItem, String) -> Void
+    let onShow: (ManagedItem) -> Void
+    var onDelete: ((ManagedItem) -> Void)?
+
+    @State private var query = ""
+    @State private var byCount = false
+    @State private var editing: Int64?
+    @State private var draft = ""
+    @State private var hovered: Int64?
+    @FocusState private var searching: Bool
+
+    private var visible: [ManagedItem] {
+        let q = query.trimmed.normalizedForSearch
+        let filtered = q.isEmpty ? items : items.filter { $0.name.normalizedForSearch.contains(q) }
+        return byCount ? filtered.sorted { ($1.songs, $0.name) < ($0.songs, $1.name) } : filtered
+    }
+
+    private var canCreate: Bool {
+        let name = query.trimmed.normalizedForSearch
+        return !name.isEmpty && !items.contains { $0.name.normalizedForSearch == name }
+    }
+
+    var body: some View {
+        let rows = visible
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: title)
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.gray(0.5))
+                    TextField("Buscar o crear \(singular)", text: $query, prompt: Text("Buscar o crear \(singular)").foregroundStyle(Ink.gray(0.55)))
+                        .textFieldStyle(.plain)
+                        .foregroundStyle(Ink.gray(0.1))
+                        .focused($searching)
+                        .onSubmit { if canCreate { create() } }
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.gray(0.6)) }
+                            .buttonStyle(.plain).accessibilityLabel("Borrar búsqueda")
+                    }
+                }
+                .modifier(InputBox(focused: searching))
+                ButtonGroup {
+                    Button { byCount = false } label: { GroupLabel("A–Z").fontWeight(byCount ? .regular : .bold) }
+                        .tip("Ordenar por nombre")
+                    GroupDivider()
+                    Button { byCount = true } label: { GroupLabel("Más canciones").fontWeight(byCount ? .bold : .regular) }
+                        .tip("Ordenar por número de canciones")
+                }
+            }
+
+            VStack(spacing: 0) {
+                if canCreate {
+                    Button(action: create) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "plus.circle.fill")
+                            Text("Crear «\(query.trimmed)»").fontWeight(.semibold).lineLimit(1)
+                            Spacer()
+                            Text("Enter").foregroundStyle(Ink.gray(0.55))
+                        }
+                        .foregroundStyle(.tint)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rectangle().fill(Ink.gray(0.90)).frame(height: 1)
+                }
+                if rows.isEmpty {
+                    Text(items.isEmpty ? "Todavía no hay nada aquí" : "Nada coincide con la búsqueda")
+                        .foregroundStyle(Ink.gray(0.5)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(rows) { item in
+                                row(item)
+                                Rectangle().fill(Ink.gray(0.93)).frame(height: 1).padding(.leading, 14)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.gray(1)))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.gray(0.82), lineWidth: 1))
+
+            HStack {
+                Text(items.count == 1 ? "1 \(singular)" : "\(items.count) en total").foregroundStyle(.secondary)
+                if !hint.isEmpty { Text("· \(hint)").foregroundStyle(.secondary) }
+            }
+        }
+        .padding(20)
+    }
+
+    @ViewBuilder private func row(_ item: ManagedItem) -> some View {
+        if editing == item.id {
+            HStack(spacing: 8) {
+                InputField(placeholder: "Nombre", text: $draft, onSubmit: { commit(item) })
+                Button("Guardar") { commit(item) }.buttonStyle(PanelButtonStyle(primary: true)).disabled(draft.trimmed.isEmpty)
+                Button("Cancelar") { editing = nil }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 48)
+            .background(Ink.gray(0.97))
+        } else {
+            let isHovered = hovered == item.id
+            HStack(spacing: 10) {
+                Text(item.name).foregroundStyle(Ink.gray(0.1)).lineLimit(1)
+                Spacer(minLength: 8)
+                if isHovered {
+                    if item.songs > 0 {
+                        Button("Ver canciones") { onShow(item) }.tip("Abre la biblioteca filtrada")
+                    }
+                    Button("Renombrar") {
+                        draft = item.name
+                        editing = item.id
+                    }
+                    if let onDelete, item.songs == 0 {
+                        Button("Eliminar", role: .destructive) { onDelete(item) }
+                    }
+                }
+                Text(item.songs == 1 ? "1 canción" : "\(item.songs) canciones")
+                    .foregroundStyle(item.songs == 0 ? Ink.warning : Ink.gray(0.45)).monospacedDigit()
+                    .frame(minWidth: 96, alignment: .trailing)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(isHovered ? Ink.gray(0.965) : .clear)
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 ? item.id : (hovered == item.id ? nil : hovered) }
+            .onTapGesture(count: 2) {
+                draft = item.name
+                editing = item.id
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func create() {
+        onCreate(query.trimmed)
+        query = ""
+    }
+
+    private func commit(_ item: ManagedItem) {
+        let name = draft.trimmed
+        editing = nil
+        guard !name.isEmpty, name != item.name else { return }
+        onRename(item, name)
+    }
+}
+
+struct ArtistsPanel: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ManageList(title: "Artistas", singular: "artista",
+                   items: model.library.artists.map { ManagedItem(id: $0.id, name: $0.name, songs: $0.songCount) },
+                   hint: "Doble clic para renombrar",
+                   onCreate: { name in run { _ = try model.db.createArtist(name: name) } },
+                   onRename: { item, name in run("Artista actualizado") { try model.db.renameArtist(id: item.id, name: name) } },
+                   onShow: { item in
+                       model.library.showOnly(artistID: item.id)
+                       model.panel = .library
+                   },
+                   onDelete: { item in run { try model.db.deleteArtist(id: item.id) } })
+    }
+
+    private func run(_ message: String? = nil, _ work: () throws -> Void) {
+        do {
+            try work()
+            model.library.reload()
+            if let message { model.showToast(message) }
+        } catch {
+            model.report(error)
+        }
+    }
+}
+
+struct TagsPanel: View {
+    @Environment(AppModel.self) private var model
+
+    private var items: [ManagedItem] {
+        var counts: [Int64: Int] = [:]
+        for song in model.library.songs { for tag in song.tags { counts[tag.id, default: 0] += 1 } }
+        return model.library.assignableTags.map { ManagedItem(id: $0.id, name: $0.name, songs: counts[$0.id] ?? 0) }
+    }
+
+    var body: some View {
+        ManageList(title: "Etiquetas", singular: "etiqueta", items: items,
+                   hint: "Los nombres se guardan en minúsculas, sin acentos y con guiones",
+                   onCreate: { name in run { _ = try model.db.createTag(name: name) } },
+                   onRename: { item, name in run("Etiqueta actualizada") { try model.db.renameTag(id: item.id, name: name) } },
+                   onShow: { item in
+                       model.library.deselectedArtists = []
+                       model.library.search = ""
+                       model.library.selectOnlyTag(item.id)
+                       model.panel = .library
+                   })
+    }
+
+    private func run(_ message: String? = nil, _ work: () throws -> Void) {
+        do {
+            try work()
+            model.library.reload()
+            if let message { model.showToast(message) }
+        } catch {
+            model.report(error)
+        }
+    }
+}
+
+// MARK: - Ajustes
+
+struct SettingsPanel: View {
+    @Environment(AppModel.self) private var model
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(title: "Ajustes")
+            Form {
+                Section("Reproducción") {
+                    LabeledContent("Tiempo de crossfader") {
+                        Stepper("\(Int(settings.crossfaderTime)) s", value: $settings.crossfaderTime, in: 0...10, step: 1)
+                    }
+                    LabeledContent("Velocidad base") {
+                        Stepper("\(settings.baseSpeed > 0 ? "+" : "")\(settings.baseSpeed)", value: $settings.baseSpeed, in: -20...20)
+                    }
+                    Toggle("Igualar el tempo durante la mezcla", isOn: $settings.matchTempo)
+                        .tip("La canción que entra se acerca al tempo de la que sale (hasta un 8 %) y vuelve al suyo en 10 segundos")
+                }
+                Section("Salidas de audio") {
+                    LabeledContent("Dispositivo principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }
+                    LabeledContent("Dispositivo secundario (audífonos)") { InputPicker(options: deviceOptions, selection: $settings.previewDeviceUID) }
+                }
+                Section("Biblioteca") {
+                    LabeledContent("Agregados recientes") {
+                        Stepper("\(settings.recentHours) h", value: $settings.recentHours, in: 1...500)
+                    }
+                    LabeledContent("Historial reciente") {
+                        Stepper("\(settings.historyLimit) canciones", value: $settings.historyLimit, in: 1...200)
+                    }
+                    DisclosureGroup("Excluir etiquetas (\(settings.excludedTagIDs.count))") {
+                        ForEach(model.library.tags) { tag in
+                            Toggle(tag.name, isOn: Binding(
+                                get: { settings.excludedTagIDs.contains(tag.id) },
+                                set: { if $0 { settings.excludedTagIDs.insert(tag.id) } else { settings.excludedTagIDs.remove(tag.id) } }))
+                                .toggleStyle(CheckToggleStyle())
+                        }
+                    }
+                    Toggle("Funciones avanzadas", isOn: $settings.showAdvanced)
+                    Toggle("Actualizar portadas automáticamente", isOn: $settings.autoUpdateCovers)
+                }
+                Section("Apariencia") {
+                    LabeledContent("Tema") {
+                        InputPicker(options: [("classic", "Clásico"), ("modern", "Moderno")], selection: $settings.uiTheme)
+                    }
+                    LabeledContent("Esquema de color") {
+                        if settings.isModern {
+                            InputPicker(options: [("dark", "Oscuro"), ("light", "Claro")], selection: $settings.modernScheme)
+                        } else {
+                            InputPicker(options: ColorScheme11.all.map { ($0.id, $0.label) }, selection: $settings.colorSchemeID)
+                        }
+                    }
+                    // El logo solo existe en el tema Clásico.
+                    if !settings.isModern {
+                        LabeledContent("Texto del logo") {
+                            // Mismo ancho total que los selectores, para que todo quede alineado.
+                            HStack(spacing: 8) {
+                                InputField(placeholder: AppSettings.defaultLogoText, text: $settings.logoText)
+                                Button("Original") { settings.logoText = AppSettings.defaultLogoText }
+                                    .disabled(settings.usesOriginalLogo)
+                                    .tip("Volver al logo original de Salsamanía")
+                            }
+                            .frame(width: 280)
+                        }
+                    }
+                }
+                Section("Tempo y tonalidad") {
+                    LabeledContent("Canciones analizadas") {
+                        Text("\(model.analyzer.analyzedCount) de \(model.library.songs.count)").foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    if model.analyzer.running {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Analizando… quedan \(model.analyzer.pending)").foregroundStyle(.secondary).monospacedDigit()
+                            Spacer()
+                            Button("Detener") { model.analyzer.stop() }
+                        }
+                    } else {
+                        Button("Analizar las que faltan") { model.analyzer.analyzeMissing() }
+                            .disabled(model.analyzer.analyzedCount >= model.library.songs.count - model.library.missingFiles.count)
+                    }
+                }
+                Section("Actualizaciones") {
+                    LabeledContent("Versión instalada") { Text(updater.version).foregroundStyle(.secondary) }
+                    if Updater.isConfigured {
+                        Toggle("Buscar actualizaciones automáticamente", isOn: Binding(get: { updater.automaticallyChecks }, set: { updater.automaticallyChecks = $0 }))
+                        Button("Buscar actualizaciones ahora") { updater.checkForUpdates() }.disabled(!updater.canCheck)
+                    } else {
+                        Text("Esta compilación no tiene configuradas las actualizaciones.").foregroundStyle(.secondary)
+                    }
+                }
+                Section("Datos") {
+                    LabeledContent("Carpeta de música") { Text(Paths.musicDir.path).textSelection(.enabled).foregroundStyle(.secondary) }
+                    LabeledContent("Canciones") { Text("\(model.library.songs.count)") }
+                    Button("Mostrar carpeta de datos en Finder") { NSWorkspace.shared.open(Paths.appSupport) }
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            // El formulario agrupado trae 20 pt de margen lateral propio; se compensa para que las tarjetas
+            // queden alineadas con el título y los botones del panel.
+            .padding(.horizontal, -20)
+            Text("Los cambios se aplican al momento.").font(.gl(.caption)).foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .onAppear { model.audio.refreshDevices() }
+    }
+
+    private var deviceOptions: [(value: String, label: String)] {
+        [("", "Predeterminada del sistema")] + model.audio.devices.map { ($0.uid, $0.name) }
+    }
+}

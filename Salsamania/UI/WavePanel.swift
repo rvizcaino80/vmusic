@@ -1,0 +1,147 @@
+import SwiftUI
+
+/// Editor de marcas de inicio y fin sobre la onda de la canción.
+struct WavePanel: View {
+    let songID: Int64
+    @Environment(AppModel.self) private var model
+    @State private var peaks: [Float] = []
+    @State private var duration = 0.0
+    @State private var start = 0.0
+    @State private var end = 0.0
+    @State private var playhead = 0.0
+    @State private var zoom = 0.0
+
+    private var song: Song? { model.library.song(songID) }
+    private var preview: PreviewPlayer { model.audio.preview }
+    private var isPlaying: Bool { preview.source == "wave" && preview.isPlaying }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(title: song.map { "Marcas: \($0.name)" } ?? "Marcas")
+            if let song {
+                Text(song.artistsJoined).foregroundStyle(.secondary)
+                GeometryReader { geo in
+                    let width = max(geo.size.width - 72, duration * zoom)
+                    ScrollView(.horizontal) {
+                        editor(width: width, height: geo.size.height - 14).padding(.horizontal, 36)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
+
+                HStack(spacing: 14) {
+                    Button {
+                        isPlaying ? stop() : play(song)
+                    } label: {
+                        Label(isPlaying ? "Pausar" : "Reproducir", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+                    Text("\(Song.format(seconds: isPlaying ? preview.position : playhead)) / \(Song.format(seconds: duration))").monospacedDigit()
+                    Divider().frame(height: 18)
+                    Text("Inicio \(Self.precise(start))").monospacedDigit()
+                    Button("Aquí") { start = min(playheadNow, end - 0.01) }.tip("Poner el inicio en la posición actual")
+                    Text("Fin \(Self.precise(end))").monospacedDigit()
+                    Button("Aquí") { end = max(playheadNow, start + 0.01) }.tip("Poner el fin en la posición actual")
+                    Button("Quitar marcas") {
+                        start = 0
+                        end = duration
+                    }
+                    
+                    Spacer()
+                    Image(systemName: "minus.magnifyingglass")
+                    Slider(value: $zoom, in: 0...60).frame(width: 160)
+                    Image(systemName: "plus.magnifyingglass")
+                    Button("Cancelar") { model.closeDetail() }
+                    Button("Guardar") { save() }.keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
+                }
+                Text("Arrastra las líneas rojas para mover el inicio y el fin. Haz clic en la onda para elegir desde dónde escuchar. Suena por el dispositivo secundario.")
+                    .font(.gl(.caption)).foregroundStyle(.secondary)
+            } else {
+                Text("La canción ya no existe.").foregroundStyle(.secondary)
+            }
+        }
+        .padding(20)
+        .onAppear(perform: load)
+        .onDisappear { if preview.source == "wave" { preview.stop() } }
+    }
+
+    private var playheadNow: Double { isPlaying ? preview.position : playhead }
+
+    static func precise(_ seconds: Double) -> String {
+        String(format: "%d:%05.2f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60))
+    }
+
+    private func editor(width: CGFloat, height: CGFloat) -> some View {
+        let scale = duration > 0 ? width / duration : 0
+        return ZStack(alignment: .topLeading) {
+            WaveformView(peaks: peaks, duration: duration, position: playheadNow, start: start, end: end,
+                         color: model.theme.waveA, onSeek: nil)
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { value in
+                    guard scale > 0 else { return }
+                    playhead = min(max(0, Double(value.location.x / scale)), duration)
+                    if isPlaying, let song { play(song) }
+                })
+            marker("Inicio", at: start, scale: scale, height: height) { start = min(max(0, $0), end - 0.01) }
+            marker("Fin", at: end, scale: scale, height: height) { end = max(min(duration, $0), start + 0.01) }
+        }
+        .frame(width: width, height: height)
+        .coordinateSpace(name: "wave")
+    }
+
+    private func marker(_ label: String, at seconds: Double, scale: CGFloat, height: CGFloat, move: @escaping (Double) -> Void) -> some View {
+        VStack(spacing: 0) {
+            Text(label).font(.gl(.caption2).weight(.bold)).foregroundStyle(.white)
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 3))
+            Rectangle().fill(Color.red.opacity(0.85)).frame(width: 2)
+        }
+        .frame(width: 64, height: height)
+        .contentShape(Rectangle())
+        .offset(x: CGFloat(seconds) * scale - 32)
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { value in
+            guard scale > 0 else { return }
+            move(Double(value.location.x / scale))
+        })
+        .onHover { inside in
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+    }
+
+    private func load() {
+        guard let song else { return }
+        duration = Double(song.duration)
+        start = song.start ?? 0
+        end = song.end ?? duration
+        playhead = start
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = AudioAnalysis.peaks(for: song)
+            DispatchQueue.main.async {
+                peaks = result
+                // La duración exacta sale de la onda (50 picos por segundo).
+                let exact = Double(result.count) / AudioAnalysis.peaksPerSecond
+                if exact > 0 {
+                    if song.end == nil || end > exact { end = exact }
+                    duration = exact
+                }
+            }
+        }
+    }
+
+    private func play(_ song: Song) {
+        let from = playhead >= end - 0.05 ? start : playhead
+        preview.start(song: song, source: "wave", from: from, stopAt: end)
+    }
+
+    private func stop() {
+        playhead = preview.position
+        preview.stop()
+    }
+
+    private func save() {
+        if preview.source == "wave" { preview.stop() }
+        let hasEnd = end < duration - 0.25
+        model.saveMarkers(songID: songID, start: start > 0.01 ? start : nil, end: hasEnd ? end : nil)
+    }
+}

@@ -1,0 +1,335 @@
+import SwiftUI
+
+// Vistas propias del tema Moderno: tarjetas planas, decks lado a lado y barra de mezcla.
+
+/// Distribución de la ventana principal: barra lateral a la izquierda, los dos decks arriba,
+/// la barra de mezcla y, debajo, el panel de sesión junto a la cola.
+struct ModernLayout: View {
+    let theme: ColorScheme11
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Sidebar()
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    ModernDeckView(deck: model.audio.deckA, color: theme.waveA)
+                    ModernDeckView(deck: model.audio.deckB, color: theme.waveB)
+                }
+                ModernMixBar(theme: theme)
+                GeometryReader { geo in
+                    HStack(spacing: 12) {
+                        // El panel ocupa una cuarta parte del ancho, sin bajar de su mínimo.
+                        ModernSidePanel(theme: theme)
+                            .frame(width: max(ModernSidePanel.minWidth, (geo.size.width * 0.25).rounded()))
+                        QueueView()
+                            .padding(14)
+                            .background(ModernCard(line: Ink.cardLine))
+                    }
+                }
+            }
+            .padding(EdgeInsets(top: 14, leading: 4, bottom: 14, trailing: 14))
+        }
+    }
+}
+
+/// Tarjeta plana con borde fino.
+struct ModernCard: View {
+    var line: Color
+    var lineWidth: CGFloat = 1
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        shape.fill(Ink.card).overlay(shape.strokeBorder(line, lineWidth: lineWidth))
+    }
+}
+
+/// Deck del tema Moderno: portada girando en pequeño, datos de la canción, tiempo restante, onda y controles.
+struct ModernDeckView: View {
+    let deck: Deck
+    let color: Color
+    @Environment(AppModel.self) private var model
+
+    private var statusText: String {
+        switch deck.status {
+        case .empty: return "Vacío"
+        case .loading: return "Cargando…"
+        case .ready: return "Lista"
+        case .playing: return "Sonando"
+        case .paused: return "En pausa"
+        case .fading: return "Mezclando"
+        }
+    }
+
+    var body: some View {
+        let sounding = deck.status.isSounding
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
+                CDView(cover: deck.cover, zoom: deck.song?.coverZoom ?? 0, color: color, spinning: deck.status == .playing,
+                       canEject: deck.canEject, eject: deck.eject)
+                    .frame(width: 76, height: 76)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(deck.name)
+                            .font(.gl(size: 14, weight: .bold)).foregroundStyle(Ink.onDeck)
+                            .frame(width: 24, height: 22).background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .accessibilityLabel("Deck \(deck.name)")
+                        Text(statusText).font(.gl(.callout).weight(.medium))
+                            .foregroundStyle(sounding ? color : Ink.fg.opacity(0.55))
+                        if deck.status == .loading { ProgressView().controlSize(.small) }
+                        if let error = deck.loadError { Text(error).font(.gl(.callout)).foregroundStyle(.red).lineLimit(1) }
+                    }
+                    title
+                    artists
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if deck.song != nil { ModernDeckTime(deck: deck) }
+            }
+            DeckWave(deck: deck, color: color, height: 84)
+            HStack(spacing: 10) {
+                if deck.song != nil {
+                    if !deck.status.isSounding { previewButton }
+                    DeckSpeedControl(deck: deck, color: color, baseSpeed: model.settings.baseSpeed)
+                    if model.settings.baseSpeed != 0 {
+                        Text("Base \(model.settings.baseSpeed > 0 ? "+" : "")\(model.settings.baseSpeed)")
+                            .font(.gl(.callout).weight(.medium)).foregroundStyle(Ink.fg.opacity(0.6))
+                            .tip("Velocidad base")
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: 30)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        // El deck que suena se distingue por el borde de su color.
+        .background(ModernCard(line: sounding ? color : Ink.cardLine, lineWidth: sounding ? 1.5 : 1))
+        .animation(.easeInOut(duration: 0.3), value: deck.status)
+    }
+
+    @ViewBuilder private var title: some View {
+        if let song = deck.song {
+            Button(song.name) { model.panel = .edit(song.id) }
+                .buttonStyle(.plain)
+                .font(.gl(size: 22, weight: .semibold)).foregroundStyle(Ink.fg)
+                .lineLimit(1)
+                .tip("Editar información")
+        } else {
+            Text("Sin canción").font(.gl(size: 22, weight: .semibold)).foregroundStyle(Ink.fg.opacity(0.4))
+        }
+    }
+
+    @ViewBuilder private var artists: some View {
+        if let song = deck.song {
+            HStack(spacing: 6) {
+                if song.artists.isEmpty {
+                    Text("Sin artista")
+                } else {
+                    ForEach(Array(song.artists.enumerated()), id: \.element.id) { index, artist in
+                        Button(artist.name + (index < song.artists.count - 1 ? "," : "")) {
+                            model.library.showOnly(artistID: artist.id)
+                            model.panel = .library
+                        }
+                        .buttonStyle(.plain)
+                        .tip("Ver canciones de este artista")
+                    }
+                }
+                if let cantante = song.cantante { Label(cantante, systemImage: "music.mic") }
+                if let compositor = song.compositor, !song.artists.isEmpty { Text("(\(compositor))").foregroundStyle(Ink.fg.opacity(0.4)) }
+            }
+            .font(.gl(.body))
+            .foregroundStyle(Ink.fg.opacity(0.65))
+            .lineLimit(1)
+        } else {
+            Text("Carga una canción desde la cola").font(.gl(.body)).foregroundStyle(Ink.fg.opacity(0.4)).lineLimit(1)
+        }
+    }
+
+    private var previewButton: some View {
+        let active = model.audio.preview.source == "deck-\(deck.name)"
+        return HoldButton(onPress: { _ in
+            if let song = deck.song { model.audio.preview.start(song: song, source: "deck-\(deck.name)") }
+        }, onRelease: { model.audio.preview.stop() }) {
+            Image(systemName: "headphones").font(.system(size: 15)).foregroundStyle(active ? color : Ink.fg)
+        }
+        .frame(width: 40, height: 30)
+        .background(DarkButtonBackground(shape: Capsule()))
+        .tip("Mantén pulsado para escuchar en los audífonos")
+        .accessibilityLabel("Pre-escucha del deck \(deck.name)")
+    }
+}
+
+/// Tiempo restante en grande y duración debajo. Vista aparte: cambia con cada avance de la reproducción.
+private struct ModernDeckTime: View {
+    let deck: Deck
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text("-" + Song.format(seconds: max(0, deck.endMark - deck.position)))
+                .font(.gl(size: 26, weight: .semibold).monospacedDigit()).foregroundStyle(Ink.fg)
+            Text(Song.format(seconds: deck.endMark))
+                .font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(0.5))
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Faltan \(Song.format(seconds: max(0, deck.endMark - deck.position)))")
+    }
+}
+
+/// Barra entre los decks y la cola: reproducir o pausar, mezclar ahora y los ajustes rápidos.
+struct ModernMixBar: View {
+    let theme: ColorScheme11
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let mixer = model.mixer
+        HStack(spacing: 12) {
+            Button {
+                if mixer.isAnySounding { mixer.pause() } else { mixer.play() }
+            } label: {
+                Image(systemName: mixer.isAnySounding ? "pause.fill" : "play.fill")
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.onAccent)
+                    .frame(width: 58, height: 40)
+                    .background(theme.primary, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(ModernPressStyle())
+            .disabled(mixer.isAnySounding ? !mixer.canPause : !mixer.canPlay)
+            .tip(mixer.isAnySounding ? "Pausar" : "Reproducir")
+            .accessibilityLabel(mixer.isAnySounding ? "Pausar" : "Reproducir")
+
+            Button { mixer.mixNow() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.left.arrow.right").font(.system(size: 13, weight: .semibold))
+                    Text("Mezclar ahora").font(.gl(.body).weight(.medium))
+                }
+                .foregroundStyle(Ink.fg)
+                .padding(.horizontal, 16).frame(height: 40)
+                .background(DarkButtonBackground(shape: Capsule()))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(ModernPressStyle())
+            .disabled(!mixer.canNext)
+            .tip("Empieza ya el crossfade hacia la siguiente canción, con la duración configurada en Ajustes")
+
+            Button { model.newSession() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
+                    Text("Nueva sesión").font(.gl(.body).weight(.medium))
+                }
+                .foregroundStyle(Ink.fg)
+                .padding(.horizontal, 16).frame(height: 40)
+                .background(DarkButtonBackground(shape: Capsule()))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(ModernPressStyle())
+            .tip("Vacía los decks y la cola y reinicia el resumen de la sesión (pide confirmación)")
+
+            Spacer(minLength: 0)
+
+            // Ajustes rápidos: lo que más se toca durante una fiesta, sin abrir Ajustes.
+            let settings = model.settings
+            QuickStepper(title: "Mezcla", value: "\(Int(settings.crossfaderTime.rounded())) s", range: 0...10,
+                         current: Int(settings.crossfaderTime.rounded()), help: "Duración del crossfade entre canciones") {
+                settings.crossfaderTime = Double($0)
+            }
+            QuickStepper(title: "Velocidad base", value: "\(settings.baseSpeed > 0 ? "+" : "")\(settings.baseSpeed)", range: -20...20,
+                         current: settings.baseSpeed, help: "Velocidad que se suma a la de cada canción") {
+                settings.baseSpeed = $0
+            }
+            Toggle("Igualar tempo", isOn: Binding(get: { settings.matchTempo }, set: { settings.matchTempo = $0 }))
+                .toggleStyle(CheckToggleStyle())
+                .foregroundStyle(Ink.fg.opacity(0.85))
+                .fixedSize()
+                .tip("Durante la mezcla, la canción que entra se acerca al tempo de la que sale")
+            Toggle("Autopausa", isOn: Bindable(mixer).autopause)
+                .toggleStyle(CheckToggleStyle())
+                .foregroundStyle(Ink.fg.opacity(0.85))
+                .fixedSize()
+                .tip("Al terminar la canción actual no arranca la siguiente")
+        }
+        .tint(theme.primary)
+    }
+}
+
+/// Ajuste numérico compacto de la barra de mezcla: nombre, valor y botones de menos y más.
+private struct QuickStepper: View {
+    let title: String
+    let value: String
+    let range: ClosedRange<Int>
+    let current: Int
+    let help: String
+    let set: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.6)).lineLimit(1).fixedSize()
+            HStack(spacing: 0) {
+                button("minus", to: current - 1)
+                Text(value).font(.gl(.body).weight(.medium).monospacedDigit()).foregroundStyle(Ink.fg)
+                    .lineLimit(1).frame(minWidth: 36)
+                button("plus", to: current + 1)
+            }
+            .frame(height: 34)
+            .background(DarkButtonBackground(shape: Capsule()))
+        }
+        .tip(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityAdjustableAction { direction in
+            let target = direction == .increment ? current + 1 : current - 1
+            if range.contains(target) { set(target) }
+        }
+    }
+
+    private func button(_ icon: String, to target: Int) -> some View {
+        Button { set(target) } label: {
+            Image(systemName: icon).font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.fg)
+                .frame(width: 30, height: 34).contentShape(Rectangle())
+        }
+        .buttonStyle(ModernPressStyle())
+        .disabled(!range.contains(target))
+    }
+}
+
+/// Botón del tema Moderno: se encoge un poco al pulsar y se atenúa si está desactivado.
+struct ModernPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
+    }
+}
+
+/// Miniatura de portada para las filas de la cola. Se lee fuera del hilo principal.
+struct SmallCover: View {
+    let ytid: String
+    @State private var image: NSImage?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        ZStack {
+            shape.fill(Ink.fg.opacity(0.08))
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "music.note").font(.system(size: 12)).foregroundStyle(Ink.fg.opacity(0.35))
+            }
+        }
+        .clipShape(shape)
+        .task(id: ytid) {
+            let id = ytid
+            image = await Task.detached(priority: .utility) { CoverStore.shared.thumbnail(ytid: id) }.value
+        }
+        .accessibilityHidden(true)
+    }
+}

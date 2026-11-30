@@ -1,0 +1,185 @@
+import SwiftUI
+
+@main
+struct SalsamaniaApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model: AppModel?
+    @State private var startupError: String?
+    @StateObject private var updater = Updater.shared
+
+    var body: some Scene {
+        Window("Salsamanía", id: "main") {
+            Group {
+                if let model {
+                    MainView().environment(model)
+                } else if let startupError {
+                    ContentUnavailableView("No se pudo abrir la biblioteca", systemImage: "exclamationmark.triangle", description: Text(startupError))
+                } else {
+                    Color.black
+                }
+            }
+            .frame(minWidth: 1100, minHeight: 680)
+            .onAppear(perform: start)
+        }
+        .defaultSize(width: 1600, height: 950)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Buscar actualizaciones") { updater.checkForUpdates() }.disabled(!updater.canCheck)
+            }
+            CommandMenu("Reproducción") {
+                Button("Reproducir / Pausar") { model?.mixer.togglePlayPause() }.keyboardShortcut("p", modifiers: .command)
+                // ⌘→ y ⌘← no son atajos de menú: en un campo de texto deben mover el cursor (ver KeyboardMonitor).
+                Button("Siguiente (⌘→)") { model?.mixer.next() }
+                Button("Reiniciar canción (⌘←)") { model?.mixer.restartCurrent() }
+                Divider()
+                // ⌘Z, ⌘⇧Z y ⌘⌥⇧Z también funcionan cuando no se está escribiendo (ver KeyboardMonitor).
+                Button("Más velocidad (↑)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
+                Button("Menos velocidad (↓)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
+                Button("Restablecer velocidad") { model?.mixer.activeDeck?.resetSpeed() }
+            }
+            CommandMenu("Ir") {
+                Button("Biblioteca") { model?.panel = .library }.keyboardShortcut("1", modifiers: .command)
+                Button("Descargar") { model?.panel = .download }.keyboardShortcut("2", modifiers: .command)
+                Button("Agregar MP3") { model?.panel = .addMP3 }.keyboardShortcut("3", modifiers: .command)
+                Button("Historial") { model?.panel = .history }.keyboardShortcut("4", modifiers: .command)
+                Button("Playlists") { model?.panel = .playlists }.keyboardShortcut("5", modifiers: .command)
+                Divider()
+                Button("Ajustes") { model?.panel = .settings }.keyboardShortcut(",", modifiers: .command)
+            }
+        }
+    }
+
+    private func start() {
+        guard model == nil, startupError == nil else { return }
+        // Bajo XCTest la app anfitriona no abre la biblioteca ni el audio.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        AppFont.register()
+        do {
+            let created = try AppModel()
+            model = created
+            delegate.model = created
+            KeyboardMonitor.shared.install(model: created)
+            Updater.shared.start()
+        } catch {
+            startupError = error.localizedDescription
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var model: AppModel?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.db.backup()
+    }
+}
+
+/// Atajos que no pasan por el menú: flechas, Esc y estado de la tecla Opción.
+final class KeyboardMonitor {
+    static let shared = KeyboardMonitor()
+    private var lastEscape = Date.distantPast
+
+    /// Código de tecla → posición del efecto. Fila de números (1…9, 0) y teclado numérico.
+    static let effectIndex: [UInt16: Int] = [
+        18: 0, 19: 1, 20: 2, 21: 3, 23: 4, 22: 5, 26: 6, 28: 7, 25: 8, 29: 9,
+        83: 0, 84: 1, 85: 2, 86: 3, 87: 4, 88: 5, 89: 6, 91: 7, 92: 8, 82: 9,
+    ]
+
+    /// Ventana principal sin diálogos encima: los atajos no deben actuar sobre alertas ni paneles de archivos.
+    private func isMainWindow(_ window: NSWindow?) -> Bool {
+        guard let window, !(window is NSPanel), window.attachedSheet == nil else { return false }
+        return true
+    }
+
+    private func isEditingText(in window: NSWindow?) -> Bool { window?.firstResponder is NSText }
+
+    /// El foco está en un control que usa las flechas (tabla, lista, deslizador, selector…).
+    private func focusUsesArrows(in window: NSWindow?) -> Bool {
+        guard let responder = window?.firstResponder, responder !== window else { return false }
+        return responder is NSControl || responder is NSText
+    }
+
+    func install(model: AppModel) {
+        NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { event in
+            model.isOptionDown = event.modifierFlags.contains(.option)
+            return event
+        }
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self, self.isMainWindow(event.window) else { return event }
+            let window = event.window
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let editing = self.isEditingText(in: window)
+            // Con un diálogo abierto: Esc lo cierra y el resto de atajos no actúa.
+            if model.dialog != nil {
+                if event.keyCode == 53 {
+                    model.dialog = nil
+                    return nil
+                }
+                return event
+            }
+            // Esc en la biblioteca: limpia la búsqueda; dos veces en menos de 1 s restablece los filtros.
+            if event.keyCode == 53, model.panel == .library {
+                let now = Date()
+                if now.timeIntervalSince(self.lastEscape) < 1 {
+                    model.library.resetFilters()
+                } else {
+                    model.library.search = ""
+                }
+                self.lastEscape = now
+                window?.makeFirstResponder(nil)
+                return nil
+            }
+            guard !editing else { return event }
+            // ⌘A en la biblioteca: seleccionar todas las canciones de la lista.
+            if model.panel == .library, event.keyCode == 0, flags.contains(.command), flags.isDisjoint(with: [.control, .option, .shift]) {
+                NotificationCenter.default.post(name: LibraryPanel.selectAll, object: nil)
+                return nil
+            }
+            let plainCommand = flags.contains(.command) && flags.isDisjoint(with: [.control, .option, .shift])
+            // ⌘→ siguiente canción, ⌘← reiniciar. Solo fuera de los campos de texto.
+            if plainCommand, event.keyCode == 124 {
+                model.mixer.next()
+                return nil
+            }
+            if plainCommand, event.keyCode == 123 {
+                model.mixer.restartCurrent()
+                return nil
+            }
+            // Supr: quita de la cola las filas seleccionadas (con la vista principal a la vista).
+            if model.panel == nil, flags.isDisjoint(with: [.command, .control, .option]), event.keyCode == 51 || event.keyCode == 117,
+               model.mixer.hasSelection {
+                model.mixer.removeSelected()
+                return nil
+            }
+            // Teclas 1…9 y 0 (fila superior o teclado numérico): lanzan los efectos de ambiente.
+            if flags.isDisjoint(with: [.command, .control, .option, .shift]), !event.isARepeat,
+               let index = KeyboardMonitor.effectIndex[event.keyCode] {
+                model.audio.effects.trigger(index: index)
+                return nil
+            }
+            guard let deck = model.mixer.activeDeck else { return event }
+            // ⌘Z / ⌘⇧Z: velocidad −1 / +1. ⌘⌥⇧Z: restablecer.
+            if event.keyCode == 6, flags.contains(.command), !flags.contains(.control) {
+                if flags.contains(.option) && flags.contains(.shift) {
+                    deck.resetSpeed()
+                } else {
+                    deck.changeSpeed(by: flags.contains(.shift) ? 1 : -1)
+                }
+                return nil
+            }
+            // Flechas: solo si el foco no está en una tabla, lista u otro control que las use.
+            guard flags.isDisjoint(with: [.command, .control, .option]), !event.isARepeat, !self.focusUsesArrows(in: window) else { return event }
+            switch event.keyCode {
+            case 123: deck.seekBy(-5)
+            case 124: deck.seekBy(5)
+            case 126: deck.changeSpeed(by: 1)
+            case 125: deck.changeSpeed(by: -1)
+            default: return event
+            }
+            return nil
+        }
+    }
+}

@@ -1,0 +1,609 @@
+import AppKit
+import QuartzCore
+import MediaPlayer
+
+enum Panel: Hashable {
+    case library, download, addMP3, history, playlists, artists, tags, settings, problems, effects
+    case edit(Int64)
+    case wave(Int64)
+    /// Edición de varias canciones a la vez.
+    case batch([Int64])
+    /// Revisión y descarga de una playlist de YouTube (identificador de la lista).
+    case downloadPlaylist(String)
+
+    /// Paneles que se abren desde otro sitio para editar algo concreto.
+    var isDetail: Bool {
+        switch self {
+        case .edit, .wave, .batch: return true
+        default: return false
+        }
+    }
+
+    /// Los paneles anchos ocupan casi toda la ventana.
+    var isWide: Bool {
+        switch self {
+        case .library, .history, .wave, .downloadPlaylist: return true
+        default: return false
+        }
+    }
+}
+
+/// Diálogo propio de la app (confirmación, texto o elección), dibujado con el estilo del tema.
+struct AppDialog: Identifiable {
+    struct Action: Identifiable {
+        let id = UUID()
+        let title: String
+        var primary = false
+        var destructive = false
+        let run: (String) -> Void
+    }
+
+    let id = UUID()
+    let title: String
+    var message: String?
+    /// Con texto de ejemplo, el diálogo muestra un campo de texto.
+    var placeholder: String?
+    var initialText = ""
+    var actions: [Action]
+}
+
+/// Estado central de la app.
+@Observable
+final class AppModel {
+    let settings: AppSettings
+    let db: Database
+    let audio: AudioCore
+    let library: Library
+    let mixer: Mixer
+    let downloads: DownloadManager
+    let analyzer = Analyzer()
+
+    var panel: Panel? {
+        didSet {
+            guard panel != oldValue else { return }
+            // Al abrir un panel de detalle se recuerda desde dónde, para volver ahí al guardar o cancelar.
+            if let panel, panel.isDetail, oldValue?.isDetail != true { panelBeforeDetail = oldValue }
+            audio.preview.stop()
+            // Se suelta el foco del campo que lo tuviera: su contorno quedaba dibujado encima del panel.
+            NSApp?.keyWindow?.makeFirstResponder(nil)
+            // La biblioteca ya está al día en memoria: al abrir solo se revisa, sin bloquear la apertura,
+            // si toca renovar la etiqueta de "agregado reciente".
+            if panel == .library {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.library.refreshRecentIfDue() }
+            }
+            if panel == .history { reloadHistory() }
+            if panel == .playlists { reloadPlaylists() }
+            if panel == .problems { library.checkFiles() }
+        }
+    }
+
+    private(set) var toast: String?
+    private(set) var toastIsError = false
+    private(set) var history: [HistoryEntry] = []
+    /// Canciones que ya sonaron desde que se abrió la app, en orden (la más reciente al final).
+    private(set) var sessionPlays: [SessionPlay] = []
+    /// Momento en que empezó a sonar la primera canción de la sesión.
+    private(set) var sessionStart: Date?
+    private(set) var playlists: [Playlist] = []
+    var isOptionDown = false
+    @ObservationIgnored private var panelBeforeDetail: Panel?
+
+    /// Cierra un panel de detalle (info, marcas, edición en lote) y vuelve a lo que había antes:
+    /// la biblioteca si se abrió desde ella, o la ventana principal si se abrió desde un deck.
+    func closeDetail() {
+        panel = panelBeforeDetail
+        panelBeforeDetail = nil
+    }
+    /// Diálogo visible sobre toda la ventana (nil si no hay ninguno).
+    var dialog: AppDialog?
+    /// Archivos de audio soltados desde Finder, pendientes de importar en "Agregar MP3".
+    var pendingImports: [URL] = []
+
+    /// Con argumentos -test… la app no guarda ni recupera la cola (pruebas automáticas).
+    static let isTestRun = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-test") }
+
+    @ObservationIgnored private var toastToken = 0
+    @ObservationIgnored private var decksBeforeSleep: [Deck] = []
+    @ObservationIgnored private var activity: NSObjectProtocol?
+    @ObservationIgnored private var backupTimer: Timer?
+
+    init() throws {
+        settings = AppSettings()
+        db = try Database()
+        audio = AudioCore(settings: settings)
+        library = Library(db: db, settings: settings)
+        mixer = Mixer(audio: audio)
+        downloads = DownloadManager()
+        downloads.model = self
+        analyzer.model = self
+        mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
+
+        mixer.onFinished = { [weak self] song in self?.recordHistory(song) }
+        mixer.onFirstPlay = { [weak self] song in
+            guard let self else { return }
+            if self.sessionStart == nil { self.sessionStart = Date() }
+            do {
+                try self.db.incrementPlayCount(id: song.id)
+                self.library.patch(song.id) { $0.playCount += 1 }
+            } catch {
+                self.report(error)
+            }
+        }
+        mixer.onSpeedChanged = { [weak self] song, speed in
+            guard let self else { return }
+            do {
+                try self.db.saveSpeed(id: song.id, speed: speed)
+                self.library.patch(song.id) { $0.speed = speed }
+            } catch {
+                self.report(error)
+            }
+        }
+        mixer.onLoadFailed = { [weak self] song in
+            self?.showToast("No se pudo cargar \"\(song.name)\": falta el archivo o está dañado", error: true)
+            self?.library.checkFiles()
+        }
+        mixer.onAudioError = { [weak self] in
+            self?.showToast("No hay salida de audio disponible. Revisa el dispositivo en Ajustes.", error: true)
+        }
+        library.onError = { [weak self] error in self?.report(error) }
+        settings.onChange = { [weak self] in self?.applySettings() }
+        mixer.onNowPlayingChanged = { [weak self] in self?.updateNowPlaying() }
+        mixer.onDeckLoaded = { [weak self] deck in
+            self?.resolveMissingCover(for: deck)
+            if let song = deck.song, !AppModel.isTestRun { self?.analyzer.analyze(song) }
+        }
+
+        // La app no deja dormir el equipo ni la pantalla mientras está abierta.
+        activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Reproducción de música")
+        setupRemoteCommands()
+        observePower()
+
+        db.backup()
+        let timer = Timer(timeInterval: 30 * 60, repeats: true) { [weak self] _ in self?.db.backup() }
+        RunLoop.main.add(timer, forMode: .common)
+        backupTimer = timer
+
+        library.reload(refreshRecent: true)
+        if db.importedLegacy { showToast("Biblioteca importada: \(library.songs.count) canciones") }
+        // Si faltan archivos, aparece el botón de "Solución de problemas" en la barra lateral.
+        library.checkFiles()
+        if !Self.isTestRun {
+            // El análisis de tempo y tonalidad arranca solo, un poco después de abrir.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.analyzer.analyzeMissing() }
+            let restored = mixer.restoreSaved { [library] in library.song($0) }
+            if restored > 0, !db.importedLegacy { showToast("Cola recuperada: \(restored) canciones") }
+        }
+        panel = .library
+        #if DEBUG
+        runTestHooks()
+        #endif
+    }
+
+    #if DEBUG
+    /// Ganchos de prueba por argumentos de lanzamiento (solo en compilaciones Debug):
+    /// -testMute YES · -testPanel nombre · -testQueue N · -testPlay YES · -testNearEnd segundos · -testLog ruta
+    private func runTestHooks() {
+        let args = UserDefaults.standard
+        if args.bool(forKey: "testMute") { audio.setMuted(true) }
+        if let name = args.string(forKey: "testPanel") {
+            let first = library.songs.first?.id ?? 0
+            let map: [String: Panel?] = ["none": nil, "library": .library, "download": .download, "addMP3": .addMP3, "history": .history,
+                                         "playlists": .playlists, "artists": .artists, "tags": .tags,
+                                         "settings": .settings, "problems": .problems, "effects": .effects,
+                                         "batch": .batch(Array(library.songs.prefix(6).map(\.id))), "edit": .edit(first), "wave": .wave(first)]
+            if let value = map[name] { panel = value }
+        }
+        // -testDialog confirm|prompt|choose: abre un diálogo de ejemplo (capturas).
+        switch args.string(forKey: "testDialog") {
+        case "confirm": confirm(title: "¿Vaciar la cola de reproducción?", message: "Se quitan todas las canciones de la cola. Puedes deshacerlo justo después.", confirm: "Vaciar", destructive: true) {}
+        case "prompt": prompt(title: "Guardar playlist", message: "Si ya existe una playlist con ese nombre, se reemplaza su contenido.", placeholder: "Nombre", initial: "Playlist de prueba", confirm: "Guardar") { _ in }
+        case "choose": choose(title: "Cargar «Fiesta»", message: "24 canciones", options: [("Reemplazar la cola actual", {}), ("Agregar al final de la cola", {})])
+        default: break
+        }
+        // -testEffects YES: dispara todos los efectos de ambiente uno tras otro.
+        if args.bool(forKey: "testEffects") {
+            for index in 0..<10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(index) * 0.7) { [weak self] in self?.audio.effects.trigger(index: index) }
+            }
+        }
+        // -testHitch ruta: mide cuánto se bloquea la interfaz. Cada segundo anota el mayor hueco (ms) entre dos
+        // pasadas de un temporizador de 60 Hz, y marca los pasos de la prueba.
+        if let hitchPath = args.string(forKey: "testHitch") {
+            FileManager.default.createFile(atPath: hitchPath, contents: nil)
+            func note(_ text: String) {
+                guard let handle = FileHandle(forWritingAtPath: hitchPath) else { return }
+                handle.seekToEndOfFile()
+                handle.write((text + "\n").data(using: .utf8)!)
+                handle.closeFile()
+            }
+            var last = CACurrentMediaTime(), worst = 0.0, second = 0
+            let meter = Timer(timeInterval: 1.0 / 60.0, repeats: true) { _ in
+                let now = CACurrentMediaTime()
+                worst = max(worst, now - last)
+                last = now
+            }
+            RunLoop.main.add(meter, forMode: .common)
+            let report = Timer(timeInterval: 1, repeats: true) { _ in
+                second += 1
+                note(String(format: "t=%02d  peor hueco %4.0f ms", second, worst * 1000))
+                worst = 0
+            }
+            RunLoop.main.add(report, forMode: .common)
+            func step(_ at: Double, _ name: String, _ work: @escaping () -> Void) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                    let started = CACurrentMediaTime()
+                    work()
+                    note(String(format: "   >> %@ (la llamada tardó %.0f ms)", name, (CACurrentMediaTime() - started) * 1000))
+                }
+            }
+            step(4, "abrir biblioteca") { [weak self] in self?.panel = .library }
+            step(7, "artistas: Ninguno") { [weak self] in self?.library.selectNoArtists() }
+            step(9, "artistas: Todos") { [weak self] in self?.library.selectAllArtists() }
+            step(11, "etiquetas: Ninguno") { [weak self] in self?.library.selectNoTags() }
+            step(13, "etiquetas: Todos") { [weak self] in self?.library.selectAllTags(includeExcluded: true) }
+            step(15, "cerrar panel") { [weak self] in self?.panel = nil }
+            step(17, "abrir biblioteca") { [weak self] in self?.panel = .library }
+            step(19, "abrir ajustes") { [weak self] in self?.panel = .settings }
+            step(21, "cerrar panel") { [weak self] in self?.panel = nil }
+        }
+        // -testTip "texto": muestra la ayuda emergente a los 3 s (capturas).
+        if let tip = args.string(forKey: "testTip") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { TooltipWindow.shared.show(tip, owner: UUID()) }
+        }
+        // -testTipStress YES: muestra y oculta la ayuda emergente sin parar, con textos de distinto tamaño.
+        if args.bool(forKey: "testTipStress") {
+            var n = 0
+            let stress = Timer(timeInterval: 0.05, repeats: true) { _ in
+                n += 1
+                if n % 3 == 0 { TooltipWindow.shared.hide() } else {
+                    TooltipWindow.shared.show(String(repeating: "Texto de ayuda de prueba ", count: 1 + n % 6), owner: UUID())
+                }
+            }
+            RunLoop.main.add(stress, forMode: .common)
+        }
+        // -testAnalyze N -testLog ruta: analiza N canciones al azar y escribe tempo, tonalidad y tiempo empleado.
+        let analyzeCount = args.integer(forKey: "testAnalyze")
+        if analyzeCount > 0, let path = args.string(forKey: "testLog") {
+            let songs = Array(library.songs.shuffled().prefix(analyzeCount))
+            DispatchQueue.global(qos: .userInitiated).async {
+                var lines = ""
+                for song in songs {
+                    let started = Date()
+                    let result = TrackAnalysis.analyze(url: song.fileURL)
+                    lines += String(format: "%.2fs  %@  %@  | %@ - %@\n", Date().timeIntervalSince(started),
+                                    result.map { String(format: "%.1f", $0.bpm) } ?? "sin-bpm", result?.key ?? "-", song.name, song.artistNames)
+                }
+                try? lines.write(toFile: path + ".analisis", atomically: true, encoding: .utf8)
+            }
+        }
+        // -testPair "idA,idB": pone en cola esas dos canciones, en ese orden (pruebas del tempo igualado).
+        if let pair = args.string(forKey: "testPair") {
+            let songs = pair.split(separator: ",").compactMap { Int64($0) }.compactMap { library.song($0) }
+            mixer.add(songs, mode: .append)
+        }
+        let count = args.integer(forKey: "testQueue")
+        if count > 0 {
+            var songs = Array(library.songs.shuffled().prefix(count))
+            // -testMissing YES: la segunda canción apunta a un archivo que no existe.
+            if args.bool(forKey: "testMissing"), songs.count > 1 { songs[1].folder = "carpeta-inexistente" }
+            mixer.add(songs, mode: .append)
+        }
+        if args.bool(forKey: "testFilters") {
+            // Simula los botones Ninguno / Todos de los filtros de la biblioteca.
+            let steps: [(Double, () -> Void)] = [
+                (3, { [weak self] in self?.library.selectNoTags() }),
+                (5, { [weak self] in self?.library.selectAllTags(includeExcluded: false) }),
+                (7, { [weak self] in self?.library.selectNoArtists() }),
+                (9, { [weak self] in self?.library.selectAllArtists() }),
+            ]
+            for (delay, step) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: step) }
+        }
+        guard let logPath = args.string(forKey: "testLog") else { return }
+        FileManager.default.createFile(atPath: logPath, contents: nil)
+        let started = Date()
+        var didPlay = false, didSeek = false, didSpeed = false, didNext = false, didPause = false, didResume = false
+        let speed = args.integer(forKey: "testSpeed")
+        let nearEnd = args.double(forKey: "testNearEnd")
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let t = Date().timeIntervalSince(started)
+            if args.bool(forKey: "testPlay"), !didPlay, t > 3 {
+                didPlay = true
+                self.mixer.play()
+            }
+            if nearEnd > 0, !didSeek, t > 6, let deck = self.mixer.soundingDeck {
+                didSeek = true
+                deck.seek(to: deck.endMark - nearEnd)
+            }
+            if speed != 0, !didSpeed, t > 5 { didSpeed = true; self.mixer.activeDeck?.changeSpeed(by: speed) }
+            if args.bool(forKey: "testNext"), !didNext, t > 9 { didNext = true; self.mixer.next() }
+            if args.bool(forKey: "testPause"), !didPause, t > 12 { didPause = true; self.mixer.pause() }
+            if args.bool(forKey: "testPause"), !didResume, t > 15 { didResume = true; self.mixer.play() }
+            let line = self.audio.decks.map { d in
+                String(format: "%@ st=%d pos=%.1f/%.1f rem=%.1f vel=%.3f sync=%.3f %@", d.name, d.status.rawValue, d.position, d.endMark, d.remaining, d.rate, d.syncFactor, d.song?.name ?? "-")
+            }.joined(separator: " | ")
+            if let handle = FileHandle(forWritingAtPath: logPath) {
+                handle.seekToEndOfFile()
+                handle.write(String(format: "%5.1f q=%d %@\n", t, self.mixer.queue.count, line).data(using: .utf8)!)
+                handle.closeFile()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    #endif
+
+    var theme: ColorScheme11 { settings.theme }
+
+    // MARK: - Avisos
+
+    func showToast(_ text: String, error: Bool = false) {
+        toast = text
+        toastIsError = error
+        toastToken += 1
+        let token = toastToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2.5)) { [weak self] in
+            guard let self, self.toastToken == token else { return }
+            self.toast = nil
+        }
+    }
+
+    func report(_ error: Error) { showToast(error.localizedDescription, error: true) }
+
+    // MARK: - Diálogos
+
+    func confirm(title: String, message: String? = nil, confirm: String, destructive: Bool = false, action: @escaping () -> Void) {
+        dialog = AppDialog(title: title, message: message,
+                           actions: [.init(title: confirm, primary: !destructive, destructive: destructive) { _ in action() }])
+    }
+
+    func prompt(title: String, message: String? = nil, placeholder: String, initial: String = "", confirm: String, action: @escaping (String) -> Void) {
+        dialog = AppDialog(title: title, message: message, placeholder: placeholder, initialText: initial,
+                           actions: [.init(title: confirm, primary: true) { text in action(text) }])
+    }
+
+    func choose(title: String, message: String? = nil, options: [(String, () -> Void)]) {
+        dialog = AppDialog(title: title, message: message,
+                           actions: options.enumerated().map { index, option in .init(title: option.0, primary: index == 0) { _ in option.1() } })
+    }
+
+    // MARK: - Canciones
+
+    func songChanged(_ id: Int64) {
+        library.reload()
+        if let song = library.song(id) { mixer.songUpdated(song) }
+    }
+
+    func deleteSong(_ song: Song) {
+        // Una canción cargada en un deck se saca antes; si está sonando no se puede eliminar.
+        if let deck = mixer.deck(holding: song.id) {
+            guard deck.canEject else {
+                showToast("No se puede eliminar una canción que está sonando", error: true)
+                return
+            }
+            deck.eject()
+        }
+        do {
+            try db.deleteSong(id: song.id)
+            // El audio va a la Papelera: la carpeta de música se comparte con la app anterior.
+            if FileManager.default.fileExists(atPath: song.fileURL.path) {
+                do {
+                    try FileManager.default.trashItem(at: song.fileURL, resultingItemURL: nil)
+                } catch {
+                    showToast("La canción se quitó de la biblioteca, pero su archivo no se pudo mover a la Papelera", error: true)
+                }
+            }
+            try? FileManager.default.removeItem(at: Paths.peaks.appendingPathComponent("\(song.ytid).bin"))
+            CoverStore.shared.remove(ytid: song.ytid)
+            mixer.songDeleted(song.id)
+            library.reload()
+        } catch {
+            report(error)
+        }
+    }
+
+    func saveMarkers(songID: Int64, start: Double?, end: Double?) {
+        do {
+            try db.updateMarkers(id: songID, start: start, end: end)
+            songChanged(songID)
+            closeDetail()
+        } catch {
+            report(error)
+        }
+    }
+
+    /// Con "Actualizar portadas automáticamente", busca la portada de la canción cargada si no tiene.
+    private func resolveMissingCover(for deck: Deck) {
+        guard settings.autoUpdateCovers, let song = deck.song, !CoverStore.shared.hasCover(ytid: song.ytid) else { return }
+        Task { @MainActor in
+            guard let cover = await CoverResolver.automatic(for: song),
+                  CoverStore.shared.save(data: cover.data, ytid: song.ytid, ext: cover.ext) else { return }
+            deck.refreshCover()
+        }
+    }
+
+    // MARK: - Historial
+
+    private func recordHistory(_ song: Song) {
+        // La canción pudo eliminarse mientras estaba en el deck.
+        guard library.song(song.id) != nil else { return }
+        sessionPlays.append(SessionPlay(songID: song.id, at: Date()))
+        do {
+            try db.addHistory(songID: song.id, limit: settings.historyLimit)
+        } catch {
+            report(error)
+        }
+        if panel == .history { reloadHistory() }
+    }
+
+    /// Nueva sesión: tras confirmar, vacía decks y cola y pone en cero el resumen de la sesión.
+    /// El historial, las playlists y los ajustes no se tocan.
+    func newSession() {
+        confirm(title: "¿Empezar una nueva sesión?",
+                message: "Se corta la música, se vacían los dos decks y la cola, y el resumen de la sesión vuelve a cero. No se puede deshacer.",
+                confirm: "Nueva sesión", destructive: true) { [weak self] in
+            guard let self else { return }
+            self.audio.preview.stop()
+            self.mixer.reset()
+            self.sessionPlays = []
+            self.sessionStart = nil
+            self.showToast("Nueva sesión")
+        }
+    }
+
+    func reloadHistory() {
+        do {
+            try db.trimHistory(limit: settings.historyLimit)
+            history = try db.loadHistory().compactMap { row in
+                library.song(row.songID).map { HistoryEntry(id: row.id, song: $0, playedAt: row.playedAt) }
+            }
+        } catch {
+            report(error)
+        }
+    }
+
+    // MARK: - Playlists
+
+    func reloadPlaylists() {
+        do {
+            playlists = try db.loadPlaylists()
+        } catch {
+            report(error)
+        }
+    }
+
+    static func defaultPlaylistName() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return "Playlist \(f.string(from: Date()))"
+    }
+
+    func savePlaylist(name: String, songIDs: [Int64], message: String) -> Bool {
+        do {
+            try db.savePlaylist(name: name, songIDs: songIDs)
+            reloadPlaylists()
+            showToast(message)
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
+    func addToPlaylist(_ playlist: Playlist, songIDs: [Int64]) {
+        do {
+            try db.addToPlaylist(id: playlist.id, songIDs: songIDs)
+            reloadPlaylists()
+            showToast(songIDs.count == 1 ? "Canción agregada a la playlist" : "\(songIDs.count) canciones agregadas a la playlist")
+        } catch {
+            report(error)
+        }
+    }
+
+    func loadPlaylist(_ playlist: Playlist, replace: Bool) {
+        let ids: [Int64]
+        do {
+            ids = try db.playlistSongIDs(id: playlist.id)
+        } catch {
+            report(error)
+            return
+        }
+        let songs = ids.compactMap { library.song($0) }
+        if replace { mixer.replaceQueue(with: songs) } else { mixer.add(songs, mode: .append) }
+        showToast("Playlist \"\(playlist.name)\" cargada (\(songs.count) canciones)")
+        panel = nil
+    }
+
+    /// Corta lo que suena, vacía decks y cola, y empieza a reproducir la playlist desde su primera canción.
+    func playPlaylistNow(_ playlist: Playlist) {
+        let ids: [Int64]
+        do {
+            ids = try db.playlistSongIDs(id: playlist.id)
+        } catch {
+            report(error)
+            return
+        }
+        let songs = ids.compactMap { library.song($0) }.filter { !library.missingFiles.contains($0.id) }
+        guard !songs.isEmpty else {
+            showToast("La playlist no tiene canciones que se puedan reproducir", error: true)
+            return
+        }
+        mixer.playNow(songs)
+        showToast("Reproduciendo «\(playlist.name)» (\(songs.count) canciones)")
+        panel = nil
+    }
+
+    // MARK: - Ajustes
+
+    /// Los ajustes se aplican en el momento en que cambian; no hay botón de guardar.
+    private func applySettings() {
+        audio.applyDevices()
+        audio.applyBaseSpeed()
+        if library.deselectedTags.isSuperset(of: settings.excludedTagIDs) == false { library.excludedTagsChanged() }
+    }
+
+    /// Archivos de audio soltados desde Finder: se abren uno a uno en "Agregar MP3".
+    func importDropped(_ urls: [URL]) -> Bool {
+        let audio = urls.filter { ["mp3", "m4a", "wav", "aif", "aiff", "flac"].contains($0.pathExtension.lowercased()) }
+        guard !audio.isEmpty else { return false }
+        pendingImports.append(contentsOf: audio)
+        panel = .addMP3
+        return true
+    }
+
+    // MARK: - Teclas multimedia y Now Playing
+
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in self?.mixer.play(); return .success }
+        center.pauseCommand.addTarget { [weak self] _ in self?.mixer.pause(); return .success }
+        center.stopCommand.addTarget { [weak self] _ in self?.mixer.pause(); return .success }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.mixer.togglePlayPause(); return .success }
+        center.nextTrackCommand.addTarget { [weak self] _ in self?.mixer.next(); return .success }
+        center.previousTrackCommand.addTarget { [weak self] _ in self?.mixer.restartCurrent(); return .success }
+    }
+
+    func updateNowPlaying() {
+        let center = MPNowPlayingInfoCenter.default()
+        let deck = mixer.soundingDeck ?? mixer.activeDeck
+        guard let deck, let song = deck.song else {
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: song.name,
+            MPMediaItemPropertyArtist: song.artistsJoined,
+            MPMediaItemPropertyAlbumTitle: "Salsamanía",
+            MPMediaItemPropertyPlaybackDuration: deck.duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: deck.position,
+            MPNowPlayingInfoPropertyPlaybackRate: deck.status.isSounding ? deck.rate : 0,
+        ]
+        if let cover = deck.cover {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
+        }
+        center.nowPlayingInfo = info
+        center.playbackState = deck.status.isSounding ? .playing : .paused
+    }
+
+    // MARK: - Suspensión y bloqueo
+
+    private func observePower() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.rememberSounding() }
+        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.resumeAfterInterruption() }
+    }
+
+    private func rememberSounding() {
+        decksBeforeSleep = audio.decks.filter { $0.status.isSounding }
+        decksBeforeSleep.forEach { $0.pause() }
+    }
+
+    private func resumeAfterInterruption() {
+        let decks = decksBeforeSleep
+        decksBeforeSleep = []
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+            self?.audio.applyDevices()
+            decks.forEach { $0.play() }
+        }
+    }
+}
