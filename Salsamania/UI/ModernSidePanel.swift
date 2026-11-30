@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Panel a la izquierda de la cola en el tema Moderno: reloj, canción siguiente,
+/// Panel a la izquierda de la cola: reloj, canción siguiente,
 /// resumen de la sesión y canciones recién sonadas.
 struct ModernSidePanel: View {
     static let minWidth: CGFloat = 290
@@ -155,7 +155,43 @@ private struct SideSession: View {
             row("Canciones sonadas", "\(model.sessionPlays.count)")
             row("En cola", "\(model.mixer.queue.count)")
             SessionEnd(mixer: model.mixer)
+            ambienceRow
         }
+    }
+
+    /// Ambiente activo de la música continua. Es un menú: se puede cambiar desde aquí.
+    private var ambienceRow: some View {
+        let continuous = model.continuous
+        return HStack(spacing: 8) {
+            Text("Ambiente").foregroundStyle(Ink.fg.opacity(0.6))
+            Spacer(minLength: 0)
+            Menu {
+                ForEach(continuous.ambiences) { ambience in
+                    Button {
+                        continuous.activeID = ambience.id
+                    } label: {
+                        if ambience.id == continuous.activeID { Label(ambience.name, systemImage: "checkmark") } else { Text(ambience.name) }
+                    }
+                }
+                Divider()
+                Button("Editar ambientes") {
+                    UserDefaults.standard.set("continuous", forKey: "automations.group")
+                    model.panel = .automations
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(continuous.active.name).foregroundStyle(Ink.fg.opacity(continuous.enabled ? 1 : 0.5))
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Ink.fg.opacity(0.5))
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .tip(continuous.enabled ? "Ambiente de la música continua. Clic para cambiarlo."
+                                    : "La música continua está apagada: este ambiente se usará cuando la actives o lances Automix.")
+            .accessibilityLabel("Ambiente: \(continuous.active.name)")
+        }
+        .font(.gl(.callout))
+        .lineLimit(1)
     }
 }
 

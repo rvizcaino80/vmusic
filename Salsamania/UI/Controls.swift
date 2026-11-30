@@ -203,13 +203,12 @@ struct InputBox: ViewModifier {
     var focused = false
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Ink.radius(7, modern: 9), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         content
             .padding(.horizontal, 10)
             .frame(minHeight: 30)
             .background(shape.fill(Ink.gray(1)))
             .overlay(shape.strokeBorder(focused ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.70)), lineWidth: focused ? 2 : 1))
-            .shadow(color: .black.opacity(0.06 * Ink.controlShadow), radius: 1, y: 1)
     }
 }
 
@@ -292,7 +291,7 @@ struct NoteEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Ink.radius(7, modern: 9), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         TextEditor(text: $text)
             .font(.gl(.body))
             .foregroundStyle(Ink.gray(0.1))
@@ -320,13 +319,12 @@ struct ButtonGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Ink.radius(6, modern: 13), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         HStack(spacing: 0) { content }
             .buttonStyle(GroupButtonStyle())
             .background(shape.fill(Ink.gray(1)))
             .clipShape(shape)
             .overlay(shape.strokeBorder(Ink.gray(0.68), lineWidth: 1))
-            .shadow(color: .black.opacity(0.10 * Ink.controlShadow), radius: 1, y: 1)
     }
 }
 
@@ -337,6 +335,26 @@ struct GroupLabel: View {
     var body: some View {
         Text(title).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(0.12))
             .lineLimit(1).fixedSize().padding(.horizontal, 11).frame(height: 26).contentShape(Rectangle())
+    }
+}
+
+/// Etiqueta de un grupo que funciona como pestañas: la elegida se rellena con el color de acento.
+struct TabLabel: View {
+    let title: String
+    let selected: Bool
+
+    init(_ title: String, selected: Bool) {
+        self.title = title
+        self.selected = selected
+    }
+
+    var body: some View {
+        Text(title).font(.gl(.body).weight(selected ? .semibold : .medium))
+            .foregroundStyle(selected ? Ink.onAccent : Ink.gray(0.3))
+            .lineLimit(1).fixedSize().padding(.horizontal, 13).frame(height: 26)
+            .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.clear))
+            .contentShape(Rectangle())
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

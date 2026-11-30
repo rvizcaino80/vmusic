@@ -57,10 +57,10 @@ private struct ManageList: View {
                 }
                 .modifier(InputBox(focused: searching))
                 ButtonGroup {
-                    Button { byCount = false } label: { GroupLabel("A–Z").fontWeight(byCount ? .regular : .bold) }
+                    Button { byCount = false } label: { TabLabel("A–Z", selected: !byCount) }
                         .tip("Ordenar por nombre")
                     GroupDivider()
-                    Button { byCount = true } label: { GroupLabel("Más canciones").fontWeight(byCount ? .bold : .regular) }
+                    Button { byCount = true } label: { TabLabel("Más canciones", selected: byCount) }
                         .tip("Ordenar por número de canciones")
                 }
             }
@@ -212,6 +212,13 @@ struct TagsPanel: View {
                        model.library.search = ""
                        model.library.selectOnlyTag(item.id)
                        model.panel = .library
+                   },
+                   onDelete: { item in
+                       run("Etiqueta eliminada") {
+                           try model.db.deleteTag(id: item.id)
+                           // Que no quede como excluida una etiqueta que ya no existe.
+                           model.settings.excludedTagIDs.remove(item.id)
+                       }
                    })
     }
 
@@ -296,28 +303,8 @@ struct SettingsPanel: View {
                     Toggle("Actualizar portadas automáticamente", isOn: $settings.autoUpdateCovers)
                 }
                 Section("Apariencia") {
-                    LabeledContent("Tema") {
-                        InputPicker(options: [("classic", "Clásico"), ("modern", "Moderno")], selection: $settings.uiTheme)
-                    }
                     LabeledContent("Esquema de color") {
-                        if settings.isModern {
-                            InputPicker(options: [("dark", "Oscuro"), ("light", "Claro")], selection: $settings.modernScheme)
-                        } else {
-                            InputPicker(options: ColorScheme11.all.map { ($0.id, $0.label) }, selection: $settings.colorSchemeID)
-                        }
-                    }
-                    // El logo solo existe en el tema Clásico.
-                    if !settings.isModern {
-                        LabeledContent("Texto del logo") {
-                            // Mismo ancho total que los selectores, para que todo quede alineado.
-                            HStack(spacing: 8) {
-                                InputField(placeholder: AppSettings.defaultLogoText, text: $settings.logoText)
-                                Button("Original") { settings.logoText = AppSettings.defaultLogoText }
-                                    .disabled(settings.usesOriginalLogo)
-                                    .helpTip("Volver al logo original de Salsamanía")
-                            }
-                            .frame(width: 280)
-                        }
+                        InputPicker(options: [("dark", "Oscuro"), ("light", "Claro")], selection: $settings.modernScheme)
                     }
                 }
                 Section("Tempo y tonalidad") {

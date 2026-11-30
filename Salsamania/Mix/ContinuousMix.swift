@@ -1,25 +1,28 @@
 import Foundation
 
-/// Música continua: elige canciones para rellenar la cola cuando se vacía, por tandas de una misma
-/// etiqueta. La etiqueta de cada tanda se sortea según los pesos que define el usuario.
+/// Música continua: elige canciones para rellenar la cola cuando se vacía. Va por vueltas: en cada una,
+/// a cada género con canciones le toca una tanda seguida del tamaño que el usuario le puso en el ambiente.
 enum ContinuousMix {
-    /// Tanda en curso: su etiqueta y cuántas canciones le faltan.
+    /// Dónde va la música continua: la tanda en curso y los géneros que faltan en la vuelta.
     struct Run: Equatable {
         var tagID: Int64?
         var remaining = 0
+        /// Géneros que todavía no han tenido su tanda en esta vuelta, en el orden en que les toca.
+        var pending: [Int64] = []
     }
 
     /// Cuántas canciones se añaden cada vez que la cola se vacía.
     static let batch = 5
 
     /// Elige hasta `count` canciones de `songs`, que debe llegar ya barajado: aquí el orden de entrada desempata.
-    /// - `weights`: peso de cada etiqueta; 0 o ausente significa que no suena.
-    /// - `run`: tanda en curso; se actualiza para que la siguiente llamada continúe donde quedó esta.
-    /// - `startTag`: etiqueta con la que arranca la primera tanda (la de la canción que suena), si tiene peso.
+    /// - `sizes`: canciones por tanda de cada etiqueta; 0 o ausente significa que no suena.
+    /// - `run`: estado de la vuelta; se actualiza para que la siguiente llamada continúe donde quedó esta.
+    /// - `startTag`: etiqueta con la que arranca la primera vuelta (la de la canción que suena), si tiene tanda.
     /// - `lastArtists`: artistas de la canción anterior, para no repetir artista seguido si hay alternativa.
-    static func pick(count: Int, from songs: [Song], weights: [Int64: Int], runLength: Int, run: inout Run, startTag: Int64? = nil,
+    /// - `shuffle`: baraja el orden de los géneros al empezar cada vuelta.
+    static func pick(count: Int, from songs: [Song], sizes: [Int64: Int], run: inout Run, startTag: Int64? = nil,
                      lastArtists: Set<Int64> = [], preferLeastPlayed: Bool = true,
-                     random: () -> Double = { Double.random(in: 0..<1) }) -> [Song] {
+                     shuffle: ([Int64]) -> [Int64] = { $0.shuffled() }) -> [Song] {
         var pool = songs
         if preferLeastPlayed {
             pool = pool.enumerated().sorted { ($0.element.playCount, $0.offset) < ($1.element.playCount, $1.offset) }.map(\.element)
@@ -27,31 +30,27 @@ enum ContinuousMix {
         var last = lastArtists
         var result: [Song] = []
         func has(_ tag: Int64) -> Bool { pool.contains { $0.tags.contains { $0.id == tag } } }
+        func plays(_ tag: Int64) -> Bool { (sizes[tag] ?? 0) > 0 && has(tag) }
 
         while result.count < count {
-            // Empieza otra tanda si la actual terminó o su etiqueta se quedó sin canciones.
-            if run.remaining <= 0 || !(run.tagID.map(has) ?? false) {
-                let options = weights.filter { $0.value > 0 && has($0.key) }.sorted { $0.key < $1.key }
-                guard !options.isEmpty else { break }
-                let tag: Int64
-                if run.tagID == nil, let startTag, options.contains(where: { $0.key == startTag }) {
-                    tag = startTag
-                } else {
-                    // No se repite la etiqueta de la tanda anterior si hay otra con peso.
-                    var choices = options
-                    if choices.count > 1, let previous = run.tagID { choices.removeAll { $0.key == previous } }
-                    var point = random() * Double(choices.reduce(0) { $0 + $1.value })
-                    var chosen = choices[choices.count - 1].key
-                    for choice in choices {
-                        point -= Double(choice.value)
-                        if point < 0 {
-                            chosen = choice.key
-                            break
-                        }
+            // Empieza otra tanda si la actual terminó o su género se quedó sin canciones.
+            if run.remaining <= 0 || !(run.tagID.map(plays) ?? false) {
+                run.pending.removeAll { !plays($0) }
+                if run.pending.isEmpty {
+                    // Vuelta nueva: todos los géneros con tanda y con canciones, en orden barajado.
+                    var order = shuffle(sizes.keys.filter(plays).sorted())
+                    guard !order.isEmpty else { break }
+                    if run.tagID == nil, let startTag, let index = order.firstIndex(of: startTag) {
+                        order.insert(order.remove(at: index), at: 0)
+                    } else if order.count > 1, order[0] == run.tagID {
+                        // No se repite el género que cerró la vuelta anterior.
+                        order.append(order.removeFirst())
                     }
-                    tag = chosen
+                    run.pending = order
                 }
-                run = Run(tagID: tag, remaining: max(1, runLength))
+                let tag = run.pending.removeFirst()
+                run.tagID = tag
+                run.remaining = max(1, sizes[tag] ?? 1)
             }
             guard let tag = run.tagID else { break }
             let candidates = pool.indices.filter { pool[$0].tags.contains { $0.id == tag } }
@@ -66,19 +65,19 @@ enum ContinuousMix {
     }
 }
 
-/// Ambiente: un juego de pesos por etiqueta con su tamaño de tanda. Lo usan la música continua y Automix.
+/// Ambiente: cuántas canciones seguidas le tocan a cada etiqueta en cada vuelta. Lo usan la música continua y Automix.
 struct Ambience: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
     var name: String
-    /// Pesos puestos a mano, por id de etiqueta (0…5).
+    /// Canciones por tanda puestas a mano, por id de etiqueta (0…10). El nombre viene de cuando eran pesos de un sorteo.
     var weights: [String: Int] = [:]
-    /// Canciones seguidas de una misma etiqueta antes de sortear otra (1…10).
+    /// Ya no se usa (era el tamaño único de tanda del sorteo). Se conserva para leer los ambientes guardados.
     var runLength = 4
     /// Las etiquetas sin peso propio entran con 1 (0 si están excluidas en Ajustes). Si es falso, entran con 0:
     /// así una etiqueta nueva no se cuela en un ambiente pensado para un solo género.
     var includesNewTags = false
 
-    static let maxWeight = 5
+    static let maxWeight = 10
 
     func weight(for tagID: Int64, excluded: Set<Int64>) -> Int {
         weights[String(tagID)] ?? (includesNewTags && !excluded.contains(tagID) ? 1 : 0)
@@ -153,11 +152,6 @@ final class ContinuousPlay {
 
     func setWeight(_ value: Int, for tagID: Int64, in id: String) {
         change(id) { $0.weights[String(tagID)] = min(Ambience.maxWeight, max(0, value)) }
-    }
-
-    func setRunLength(_ value: Int, in id: String) {
-        change(id) { $0.runLength = min(10, max(1, value)) }
-        if id == activeID { run = ContinuousMix.Run() }
     }
 
     func rename(_ id: String, to name: String) {

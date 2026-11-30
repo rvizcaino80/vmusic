@@ -212,6 +212,14 @@ final class Database {
         return Tag(id: next, name: name)
     }
 
+    /// Elimina una etiqueta que no tiene canciones.
+    func deleteTag(id: Int64) throws {
+        if let n = try db.query("SELECT COUNT(*) AS n FROM SongTags WHERE tagId = ?", [id]).first?.int("n"), n > 0 {
+            throw DBError(message: "La etiqueta tiene canciones y no se puede eliminar")
+        }
+        try db.execute("DELETE FROM Tags WHERE id = ?", [id])
+    }
+
     func renameTag(id: Int64, name: String) throws {
         let name = Database.slug(name)
         guard !name.isEmpty else { throw DBError(message: "El nombre de la etiqueta está vacío") }

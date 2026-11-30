@@ -10,8 +10,8 @@ Los archivos 01–03 de esta carpeta son el inventario de la app original.
 - **Fuera**: letras, visualizador central, M3U.
 - **Datos**: en el primer arranque se importa una COPIA de la base de datos y portadas de la
   app Electron. Se usa la misma carpeta de música (`~/Music/SalsamaniaLibrary`).
-- **Diseño**: mismo layout (decks a la izquierda, cola a la derecha, barra lateral de iconos,
-  panel superpuesto, 11 temas), con controles estándar de macOS.
+- **Diseño**: interfaz propia (decks lado a lado arriba, barra de mezcla, cola debajo, barra lateral
+  de iconos a la izquierda y paneles superpuestos), en esquema oscuro o claro.
 - **Ubicación**: este repositorio, independiente del proyecto Electron.
 
 ## Supuestos (no confirmados explícitamente)
@@ -29,7 +29,6 @@ Los archivos 01–03 de esta carpeta son el inventario de la app original.
 - Los ajustes se aplican al momento (sin botón Guardar).
 - Eliminar una canción manda el MP3 a la Papelera.
 - La cola se guarda y se recupera al abrir; las operaciones destructivas tienen "Deshacer".
-- El logo usa los colores del tema y ocupa el alto libre entre los decks.
 
 ## Pruebas
 - `xcodebuild test` ejecuta `SalsamaniaTests` (lógica sin audio ni datos reales).
@@ -37,7 +36,6 @@ Los archivos 01–03 de esta carpeta son el inventario de la app original.
   datos; usarlo siempre junto a `-testPlay`, `-testQueue`, etc. para no tocar la biblioteca real.
 - Sin panel de registro de cambios.
 - Panel "Solución de problemas" (solo visible si hay canciones sin archivo de audio).
-- El texto del logo se puede cambiar en Ajustes; con otro texto se dibuja con la fuente Lobster (OFL).
 - Iconos de la barra lateral tomados de Iconify (akar-icons, ant-design, uix-solid, material-symbols, at-icons, clarity).
 
 ## Añadido el 2026-11-29 (tercera ronda)
@@ -52,9 +50,8 @@ Los archivos 01–03 de esta carpeta son el inventario de la app original.
 - Efectos de ambiente: panel propio; cada efecto tiene nombre, emoji y archivo MP3 o WAV. Los diez primeros se lanzan con las teclas 1–9 y 0. No hay nada de efectos en la ventana principal.
 - La lista de canciones de la biblioteca es propia (no `Table`), por rendimiento.
 
-## Temas de la interfaz
+## Apariencia
 
-- **Tema** (Ajustes → Apariencia): «Clásico» o «Moderno». Se guarda en `uiTheme`.
-- **Clásico**: la interfaz original. Su esquema de color es uno de los de `ColorScheme11.all` (`colorSchemeID`). Paneles siempre claros.
-- **Moderno**: decks lado a lado como tarjetas, barra de mezcla y cola debajo, barra lateral a la izquierda, sin logo. Esquema «Oscuro» (por defecto) o «Claro» (`modernScheme`); paneles y diálogos usan el mismo esquema.
-- Los colores comunes salen de `Ink` (`Salsamania/UI/Ink.swift`). En los paneles los grises se escriben como en claro con `Ink.gray(_:)`, que los convierte cuando el panel es oscuro. Las vistas propias de Moderno están en `ModernViews.swift`.
+- Hay una sola interfaz (la que antes se llamaba tema «Moderno»; el tema «Clásico» de la app original, con su logo y sus esquemas de color, se eliminó).
+- **Esquema de color** (Ajustes → Apariencia): «Oscuro» (por defecto) o «Claro». Se guarda en `modernScheme`; ventana, paneles y diálogos usan el mismo.
+- Los colores comunes salen de `Ink` (`Salsamania/UI/Ink.swift`). En los paneles los grises se escriben como en claro con `Ink.gray(_:)`, que los convierte cuando el panel es oscuro. Las vistas de la ventana principal están en `ModernViews.swift` y `ModernSidePanel.swift` (conservan el prefijo del antiguo tema).

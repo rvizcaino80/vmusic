@@ -7,7 +7,7 @@ enum AppFont {
 
     /// Registra las fuentes incluidas para este proceso. Llamar antes de crear vistas.
     static func register() {
-        for (name, ext) in [("GitLabSans", "woff2"), ("GitLabSans-Italic", "woff2"), ("Lobster-Regular", "ttf")] {
+        for (name, ext) in [("GitLabSans", "woff2"), ("GitLabSans-Italic", "woff2")] {
             guard let url = Bundle.main.url(forResource: name, withExtension: ext) else {
                 NSLog("Falta la fuente \(name)")
                 continue

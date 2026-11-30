@@ -1,121 +1,5 @@
 import SwiftUI
 
-struct DeckView: View {
-    let deck: Deck
-    let color: Color
-    let waveOnTop: Bool
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(spacing: 10) {
-            if waveOnTop { DeckWave(deck: deck, color: color) }
-            header
-            if !waveOnTop { DeckWave(deck: deck, color: color) }
-        }
-        .opacity(deck.status == .playing ? 1 : 0.4)
-        .animation(.easeInOut(duration: 0.3), value: deck.status)
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 18) {
-            CDView(cover: deck.cover, zoom: deck.song?.coverZoom ?? 0, color: color, spinning: deck.status == .playing,
-                   canEject: deck.canEject, eject: deck.eject)
-                .frame(width: 190, height: 190)
-
-            VStack(alignment: .leading, spacing: 6) {
-                artists
-                title
-                controls.padding(.top, 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    /// Fila de controles: letra del deck, pre-escucha, velocidad y tiempo.
-    private var controls: some View {
-        HStack(spacing: 10) {
-            Text(deck.name)
-                .font(.gl(size: 15, weight: .bold)).foregroundStyle(Ink.onDeck)
-                .frame(width: 30, height: 30).background(color, in: RoundedRectangle(cornerRadius: 7))
-                .accessibilityLabel("Deck \(deck.name)")
-            if deck.status == .loading { ProgressView().controlSize(.small) }
-            if let error = deck.loadError { Text(error).font(.gl(.callout)).foregroundStyle(.red) }
-            if deck.song != nil {
-                if !deck.status.isSounding { previewButton }
-                speed
-                Spacer()
-                DeckTime(deck: deck)
-            }
-        }
-    }
-
-    @ViewBuilder private var artists: some View {
-        if let song = deck.song {
-            HStack(spacing: 6) {
-                if song.artists.isEmpty {
-                    Text("Sin artista").foregroundStyle(Ink.fg.opacity(0.6))
-                } else {
-                    ForEach(Array(song.artists.enumerated()), id: \.element.id) { index, artist in
-                        Button(artist.name + (index < song.artists.count - 1 ? "," : "")) {
-                            model.library.showOnly(artistID: artist.id)
-                            model.panel = .library
-                        }
-                        .buttonStyle(.plain)
-                        .tip("Ver canciones de este artista")
-                    }
-                }
-                if let cantante = song.cantante {
-                    Label(cantante, systemImage: "music.mic").foregroundStyle(Ink.fg.opacity(0.7))
-                }
-            }
-            .font(.gl(.title3))
-            .lineLimit(1)
-        }
-    }
-
-    @ViewBuilder private var title: some View {
-        if let song = deck.song {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Button(song.name) { model.panel = .edit(song.id) }
-                    .buttonStyle(.plain)
-                    .font(.gl(size: 26, weight: .semibold))
-                    .tip("Editar información")
-                if let compositor = song.compositor, !song.artists.isEmpty {
-                    Text("(\(compositor))").font(.gl(.title3)).foregroundStyle(Ink.fg.opacity(0.5))
-                }
-            }
-            .lineLimit(1)
-        } else {
-            Text("Sin canción").font(.gl(size: 30, weight: .semibold)).foregroundStyle(Ink.fg.opacity(0.5))
-        }
-    }
-
-    private var previewButton: some View {
-        let active = model.audio.preview.source == "deck-\(deck.name)"
-        return HoldButton(onPress: { _ in
-            if let song = deck.song { model.audio.preview.start(song: song, source: "deck-\(deck.name)") }
-        }, onRelease: { model.audio.preview.stop() }) {
-            Image(systemName: "headphones").font(.system(size: 15)).foregroundStyle(active ? color : Ink.fg)
-        }
-        .frame(width: 34, height: 30)
-        .background(DarkButtonBackground(shape: RoundedRectangle(cornerRadius: 7)))
-        .tip("Mantén pulsado para escuchar en la salida secundaria")
-        .accessibilityLabel("Pre-escucha del deck \(deck.name)")
-    }
-
-    private var speed: some View {
-        HStack(spacing: 6) {
-            DeckSpeedControl(deck: deck, color: color, baseSpeed: model.settings.baseSpeed)
-            if model.settings.baseSpeed != 0 {
-                Text("Base \(model.settings.baseSpeed > 0 ? "+" : "")\(model.settings.baseSpeed)")
-                    .font(.gl(size: 15, weight: .medium)).foregroundStyle(Ink.fg.opacity(0.75))
-                    .padding(.leading, 6)
-                    .tip("Velocidad base, definida en Ajustes")
-            }
-        }
-    }
-}
-
 /// Onda del deck. Vista aparte: es lo único que se refresca con cada avance de la reproducción.
 struct DeckWave: View {
     let deck: Deck
@@ -164,7 +48,7 @@ struct DeckSpeedControl: View {
         Button { deck.changeSpeed(by: delta) } label: {
             Image(systemName: icon).font(.system(size: 13, weight: .bold)).foregroundStyle(Ink.fg)
                 .frame(width: 34, height: 30)
-                .background(DarkButtonBackground(shape: RoundedRectangle(cornerRadius: Ink.radius(7, modern: 15))))
+                .background(DarkButtonBackground(shape: RoundedRectangle(cornerRadius: 15)))
                 .contentShape(Rectangle())
                 .opacity(locked ? 0.35 : 1)
         }
@@ -172,15 +56,6 @@ struct DeckSpeedControl: View {
         .disabled(locked)
         .tip(locked ? "Bloqueado mientras dura el tempo igualado" : label)
         .accessibilityLabel("\(label) del deck \(deck.name)")
-    }
-}
-
-struct DeckTime: View {
-    let deck: Deck
-
-    var body: some View {
-        Text("\(Song.format(seconds: deck.position)) / \(Song.format(seconds: deck.endMark))")
-            .font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(0.7))
     }
 }
 

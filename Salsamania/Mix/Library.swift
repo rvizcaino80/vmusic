@@ -112,6 +112,10 @@ final class Library {
     /// Etiquetas que el usuario puede asignar (sin la automática).
     var assignableTags: [Tag] { tags.filter { $0.id != Tag.recentID } }
 
+    /// Canciones sin ninguna etiqueta propia (la automática de «agregado reciente» no cuenta).
+    /// No aparecen al filtrar por etiquetas ni las eligen los sets o la música continua.
+    var untagged: [Song] { songs.filter { song in !song.tags.contains { $0.id != Tag.recentID } } }
+
     func song(_ id: Int64) -> Song? { songsByID[id] }
 
     // MARK: - Filtros

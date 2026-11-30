@@ -1,31 +1,28 @@
 import SwiftUI
 
-/// Colores y formas comunes según el tema de la interfaz.
+/// Colores comunes de la interfaz: superficies planas, con la ventana y los paneles en el mismo
+/// esquema (oscuro o claro).
 ///
-/// - Clásico: ventana principal oscura con el esquema de color elegido y paneles siempre claros.
-/// - Moderno: superficies planas; ventana y paneles comparten esquema (oscuro o claro).
-///
-/// Lee los ajustes en uso, que son observables: las vistas que usan `Ink` se repintan al cambiar el tema.
+/// Lee los ajustes en uso, que son observables: las vistas que usan `Ink` se repintan al cambiar el esquema.
 enum Ink {
-    static var modern: Bool { AppSettings.current?.isModern ?? false }
-    /// La ventana principal es oscura (siempre en Clásico).
-    static var windowDark: Bool { !modern || (AppSettings.current?.modernIsDark ?? true) }
-    /// Los paneles y diálogos son oscuros (solo en Moderno oscuro).
-    static var panelDark: Bool { modern && (AppSettings.current?.modernIsDark ?? true) }
+    /// La ventana principal es oscura.
+    static var windowDark: Bool { AppSettings.current?.modernIsDark ?? true }
+    /// Los paneles y diálogos son oscuros: siempre igual que la ventana.
+    static var panelDark: Bool { windowDark }
 
     // MARK: Ventana principal
 
     /// Color de texto e iconos sobre el fondo de la ventana principal.
     static var fg: Color { windowDark ? .white : Color(hex: 0x17171a) }
     static var windowBackground: Color { windowDark ? Color(hex: 0x0b0b0d) : Color(hex: 0xf3f3f1) }
-    /// Tarjetas del tema Moderno (decks, cola).
+    /// Tarjetas (decks, cola).
     static var card: Color { windowDark ? Color(hex: 0x151518) : .white }
     static var cardLine: Color { windowDark ? Color(hex: 0x2a2a31) : Color(hex: 0xe0e0dc) }
 
     /// Texto sobre el color de acento (botones principales, casillas marcadas).
     static var onAccent: Color { .white }
     /// Texto sobre el color de un deck.
-    static var onDeck: Color { modern && !windowDark ? .white : .black }
+    static var onDeck: Color { windowDark ? .black : .white }
 
     // MARK: Paneles
 
@@ -45,11 +42,4 @@ enum Ink {
     /// Avisos y confirmaciones dentro de los paneles.
     static var warning: Color { panelDark ? Color(hex: 0xfbbf24) : Color(hex: 0xb45309) }
     static var success: Color { panelDark ? Color(hex: 0x4ade80) : Color(hex: 0x15803d) }
-
-    // MARK: Formas
-
-    /// Radio de las esquinas: en Moderno los controles son más redondeados.
-    static func radius(_ classic: CGFloat, modern value: CGFloat) -> CGFloat { modern ? value : classic }
-    /// Las sombras de los controles solo existen en Clásico; Moderno es plano.
-    static var controlShadow: Double { modern ? 0 : 1 }
 }

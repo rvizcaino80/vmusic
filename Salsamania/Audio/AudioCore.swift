@@ -176,6 +176,18 @@ final class AudioCore {
     }
 }
 
+/// Contador que cambia cada vez que se guarda o se quita una portada. Las miniaturas lo observan
+/// para volver a leerse: se piden por ytid y, sin esto, se quedaban con la imagen anterior.
+@Observable
+final class CoverRevision {
+    static let shared = CoverRevision()
+    private(set) var value = 0
+
+    func bump() {
+        if Thread.isMainThread { value += 1 } else { DispatchQueue.main.async { self.value += 1 } }
+    }
+}
+
 /// Portadas guardadas en disco por ytid.
 final class CoverStore {
     static let shared = CoverStore()
@@ -222,6 +234,7 @@ final class CoverStore {
             try data.write(to: Paths.covers.appendingPathComponent("\(ytid).\(safeExt)"))
             cache.removeObject(forKey: ytid as NSString)
             thumbnails.removeObject(forKey: ytid as NSString)
+            CoverRevision.shared.bump()
             return true
         } catch {
             return false
@@ -232,5 +245,6 @@ final class CoverStore {
         for e in extensions { try? FileManager.default.removeItem(at: Paths.covers.appendingPathComponent("\(ytid).\(e)")) }
         cache.removeObject(forKey: ytid as NSString)
         thumbnails.removeObject(forKey: ytid as NSString)
+        CoverRevision.shared.bump()
     }
 }

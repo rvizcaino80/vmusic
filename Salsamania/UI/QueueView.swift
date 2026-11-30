@@ -20,32 +20,8 @@ struct QueueView: View {
 
     private var transport: some View {
         HStack(spacing: 12) {
-            if Ink.modern {
-                // En el tema Moderno el transporte está en la barra de mezcla; aquí va el título de la cola.
-                Text("Cola").font(.gl(.title3).weight(.semibold)).foregroundStyle(Ink.fg)
-            } else {
-            // Transporte: misma pieza agrupada que la barra inferior.
-            HStack(spacing: 0) {
-                if mixer.isAnySounding {
-                    iconButton("pause.fill", size: 20, width: 60, help: "Pausar") { mixer.pause() }.disabled(!mixer.canPause)
-                } else {
-                    iconButton("play.fill", size: 20, width: 60, help: "Reproducir") { mixer.play() }.disabled(!mixer.canPlay)
-                }
-                groupDivider
-                iconButton("forward.end.fill", size: 15, width: 50, help: "Siguiente") { mixer.next() }.disabled(!mixer.canNext)
-            }
-            .modifier(BarGroup(height: 44))
-            if mixer.isAnySounding {
-                Toggle("Autopausa", isOn: Bindable(mixer).autopause)
-                    .toggleStyle(CheckToggleStyle())
-                    .foregroundStyle(Ink.fg.opacity(0.85))
-                    .tip("Al terminar la canción actual no arranca la siguiente")
-            }
-            Toggle("Música continua", isOn: Bindable(model.continuous).enabled)
-                .toggleStyle(CheckToggleStyle())
-                .foregroundStyle(Ink.fg.opacity(0.85))
-                .tip("Si la cola se vacía mientras suena música, se rellena sola según los pesos de Automatizaciones")
-            }
+            // El transporte está en la barra de mezcla; aquí va el título de la cola.
+            Text("Cola").font(.gl(.title3).weight(.semibold)).foregroundStyle(Ink.fg)
             Spacer()
             if !mixer.queue.isEmpty {
                 let toEnd = model.isOptionDown
@@ -121,7 +97,7 @@ struct QueueView: View {
                                  model: model, dropIndex: $dropIndex)
                     }
                     } header: {
-                        if Ink.modern && !mixer.queue.isEmpty { QueueColumns() }
+                        if !mixer.queue.isEmpty { QueueColumns() }
                     }
                 }
             }
@@ -230,8 +206,8 @@ struct QueueView: View {
         .foregroundStyle(Ink.fg.opacity(0.7))
         .padding(.horizontal, 10)
         .frame(minWidth: 150, maxWidth: 230, minHeight: 34, maxHeight: 34)
-        .background(RoundedRectangle(cornerRadius: Ink.radius(9, modern: 17), style: .continuous).fill(Ink.modern ? Ink.fg.opacity(0.06) : .black.opacity(0.28)))
-        .overlay(RoundedRectangle(cornerRadius: Ink.radius(9, modern: 17), style: .continuous)
+        .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Ink.fg.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
             .strokeBorder(searchFocused ? AnyShapeStyle(model.theme.waveA) : AnyShapeStyle(Ink.fg.opacity(0.28)), lineWidth: searchFocused ? 1.5 : 1))
         .contentShape(Rectangle())
         .onTapGesture { searchFocused = true }
@@ -274,7 +250,7 @@ private struct QueueSummary: View {
 }
 
 private struct QueueRow: View {
-    static var height: CGFloat { Ink.modern ? 38 : 28 }
+    static let height: CGFloat = 38
 
     let index: Int
     let entry: QueueEntry
@@ -296,17 +272,11 @@ private struct QueueRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text("\(index + 1)").foregroundStyle(Ink.fg.opacity(0.4)).frame(width: 40, alignment: .trailing).monospacedDigit()
-            if Ink.modern { SmallCover(ytid: entry.song.ytid).frame(width: 28, height: 28) }
-            if Ink.modern {
-                // Tres columnas: canción, artista y duración.
-                Text(entry.song.name).foregroundStyle(Ink.fg).frame(maxWidth: .infinity, alignment: .leading)
-                Text(entry.song.artistsJoined).foregroundStyle(Ink.fg.opacity(0.6)).frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(entry.song.name).foregroundStyle(Ink.fg)
-                Text(entry.song.artistsJoined).foregroundStyle(Ink.fg.opacity(0.5))
-                Spacer(minLength: 0)
-            }
-            // Los avisos van en un hueco de ancho fijo en Moderno: así no mueven las columnas de una fila a otra.
+            SmallCover(ytid: entry.song.ytid).frame(width: 28, height: 28)
+            // Tres columnas: canción, artista y duración.
+            Text(entry.song.name).foregroundStyle(Ink.fg).frame(maxWidth: .infinity, alignment: .leading)
+            Text(entry.song.artistsJoined).foregroundStyle(Ink.fg.opacity(0.6)).frame(maxWidth: .infinity, alignment: .leading)
+            // Los avisos van en un hueco de ancho fijo: así no mueven las columnas de una fila a otra.
             HStack(spacing: 6) {
                 if entry.auto {
                     Image(systemName: "infinity").foregroundStyle(Ink.fg.opacity(0.45)).tip("Añadida por la música continua")
@@ -320,23 +290,18 @@ private struct QueueRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).tip("Artista se reprodujo recientemente")
                 }
             }
-            .frame(width: Ink.modern ? QueueColumns.icons : nil, alignment: .trailing)
-            if Ink.modern {
-                // Lo que va a sonar: con marcas de inicio y fin, salvo que la fila las ignore.
-                Text(entry.ignoreMarks ? entry.song.durationText : Song.format(seconds: SetBuilder.playSeconds(entry.song)))
-                    .foregroundStyle(Ink.fg.opacity(0.6)).monospacedDigit()
-                    .frame(width: QueueColumns.time, alignment: .trailing)
-            }
+            .frame(width: QueueColumns.icons, alignment: .trailing)
+            // Lo que va a sonar: con marcas de inicio y fin, salvo que la fila las ignore.
+            Text(entry.ignoreMarks ? entry.song.durationText : Song.format(seconds: SetBuilder.playSeconds(entry.song)))
+                .foregroundStyle(Ink.fg.opacity(0.6)).monospacedDigit()
+                .frame(width: QueueColumns.time, alignment: .trailing)
         }
         .lineLimit(1)
         .padding(.horizontal, 8)
         .frame(height: Self.height)
-        .background(Ink.modern
-                    // Filas alternas con un velo muy leve, para seguir la línea de cada canción.
-                    ? (selected ? color.opacity(0.24) : hovering ? Ink.fg.opacity(0.07) : index % 2 == 1 ? Ink.fg.opacity(0.028) : .clear)
-                    : (selected ? color.opacity(0.58) : hovering ? color.opacity(0.29) : .clear),
-                    in: RoundedRectangle(cornerRadius: Ink.modern ? 9 : 0, style: .continuous))
-        .overlay(alignment: .leading) { if selected && !Ink.modern { Rectangle().fill(color).frame(width: 3) } }
+        // Filas alternas con un velo muy leve, para seguir la línea de cada canción.
+        .background(selected ? color.opacity(0.24) : hovering ? Ink.fg.opacity(0.07) : index % 2 == 1 ? Ink.fg.opacity(0.028) : .clear,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(alignment: .top) { if lineAbove { Rectangle().fill(Ink.fg).frame(height: 2) } }
         .overlay(alignment: .bottom) { if lineBelow { Rectangle().fill(Ink.fg).frame(height: 2) } }
         .contentShape(Rectangle())
@@ -404,7 +369,7 @@ private struct QueueRow: View {
     }
 }
 
-/// Encabezado de columnas de la cola en el tema Moderno. Mismas medidas que las filas.
+/// Encabezado de columnas de la cola. Mismas medidas que las filas.
 private struct QueueColumns: View {
     static let time: CGFloat = 56
     /// Hueco para los avisos de la fila (sin marcas, pre-escucha, artista repetido).
@@ -433,7 +398,7 @@ private struct BarGroup: ViewModifier {
     var height: CGFloat = 34
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Ink.radius(9, modern: height / 2), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: height / 2, style: .continuous)
         content
             .frame(height: height)
             .background(DarkButtonBackground(shape: shape))

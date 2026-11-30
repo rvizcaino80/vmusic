@@ -1,6 +1,7 @@
 import SwiftUI
 
-// Vistas propias del tema Moderno: tarjetas planas, decks lado a lado y barra de mezcla.
+// Vistas de la ventana principal: tarjetas planas, decks lado a lado y barra de mezcla.
+// El prefijo «Modern» viene de cuando esta interfaz era un tema alternativo al clásico.
 
 /// Distribución de la ventana principal: barra lateral a la izquierda, los dos decks arriba,
 /// la barra de mezcla y, debajo, el panel de sesión junto a la cola.
@@ -44,7 +45,7 @@ struct ModernCard: View {
     }
 }
 
-/// Deck del tema Moderno: portada girando en pequeño, datos de la canción, tiempo restante, onda y controles.
+/// Deck: portada girando en pequeño, datos de la canción, tiempo restante, onda y controles.
 struct ModernDeckView: View {
     let deck: Deck
     let color: Color
@@ -253,7 +254,7 @@ struct ModernMixBar: View {
                     }
                     Divider()
                     Button("Editar ambientes") {
-                        UserDefaults.standard.set("ambiences", forKey: "automations.group")
+                        UserDefaults.standard.set("continuous", forKey: "automations.group")
                         model.panel = .automations
                     }
                 } label: {
@@ -297,7 +298,7 @@ struct ModernMixBar: View {
                 .toggleStyle(CheckToggleStyle())
                 .foregroundStyle(Ink.fg.opacity(0.85))
                 .fixedSize()
-                .tip("Si la cola se vacía mientras suena música, se rellena sola según los pesos de Automatizaciones")
+                .tip("Si la cola se vacía mientras suena música, se rellena sola con el ambiente activo de Automatizaciones")
         }
     }
 }
@@ -360,7 +361,7 @@ private struct QuickStepper: View {
     }
 }
 
-/// Botón del tema Moderno: se encoge un poco al pulsar y se atenúa si está desactivado.
+/// Botón de la ventana principal: se encoge un poco al pulsar y se atenúa si está desactivado.
 struct ModernPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
 
@@ -393,7 +394,8 @@ struct SmallCover: View {
             }
         }
         .clipShape(shape)
-        .task(id: ytid) {
+        // Se vuelve a leer si cambia la canción de la fila o si se guardó alguna portada.
+        .task(id: "\(ytid)#\(CoverRevision.shared.value)") {
             let id = ytid
             image = await Task.detached(priority: .utility) { CoverStore.shared.thumbnail(ytid: id) }.value
         }

@@ -461,7 +461,7 @@ final class AppModel {
         mixer.add(pickForAmbience(), mode: .append, auto: true)
     }
 
-    /// Peso efectivo de cada etiqueta en un ambiente.
+    /// Canciones por tanda de cada etiqueta en un ambiente.
     func weights(of ambience: Ambience) -> [Int64: Int] {
         var result: [Int64: Int] = [:]
         for tag in library.assignableTags { result[tag.id] = ambience.weight(for: tag.id, excluded: settings.excludedTagIDs) }
@@ -484,14 +484,13 @@ final class AppModel {
         // Primero lo que no ha sonado en la sesión; si no alcanza, se permite repetir empezando por lo más antiguo.
         let playedOrder = sessionPlays.map(\.songID)
         let played = Set(playedOrder)
-        var picked = ContinuousMix.pick(count: ContinuousMix.batch, from: eligible.filter { !played.contains($0.id) }.shuffled(), weights: weights,
-                                        runLength: ambience.runLength, run: &run, startTag: startTag,
-                                        lastArtists: Set(previous?.artists.map(\.id) ?? []))
+        var picked = ContinuousMix.pick(count: ContinuousMix.batch, from: eligible.filter { !played.contains($0.id) }.shuffled(), sizes: weights,
+                                        run: &run, startTag: startTag, lastArtists: Set(previous?.artists.map(\.id) ?? []))
         if picked.count < ContinuousMix.batch {
             var position: [Int64: Int] = [:]
             for (index, id) in playedOrder.enumerated() { position[id] = index }
             let replay = eligible.filter { played.contains($0.id) }.sorted { (position[$0.id] ?? 0) < (position[$1.id] ?? 0) }
-            picked += ContinuousMix.pick(count: ContinuousMix.batch - picked.count, from: replay, weights: weights, runLength: ambience.runLength,
+            picked += ContinuousMix.pick(count: ContinuousMix.batch - picked.count, from: replay, sizes: weights,
                                          run: &run, startTag: startTag, lastArtists: Set((picked.last ?? previous)?.artists.map(\.id) ?? []),
                                          preferLeastPlayed: false)
         }
