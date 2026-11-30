@@ -245,6 +245,39 @@ final class MixLogicTests: XCTestCase {
         XCTAssertNil(ListImport.findInLibrary(.init(artists: ["Artista 7"], title: "Otra canción"), songs: songs))
     }
 
+    func testImportListComparesWithTolerance() {
+        // Apóstrofos, tildes y espacios no cuentan.
+        XCTAssertTrue(ListImport.sameTitle("Vamonos Pal Monte", "Vámonos Pa'l Monte"))
+        XCTAssertTrue(ListImport.sameTitle("Tocala", "Tócala"))
+        XCTAssertTrue(ListImport.sameTitle("Barranquilla Arrebatao", "Barranquilla Arrebatado"))
+        // Títulos distintos, aunque se parezcan o compartan palabras.
+        XCTAssertFalse(ListImport.sameTitle("Amor", "Amar"))
+        XCTAssertFalse(ListImport.sameTitle("Puerto Rico", "Puerto Plata"))
+        // Lo encontrado puede traer añadidos.
+        XCTAssertTrue(ListImport.titleFits("Indestructible", "Indestructible (Remastered 2019)"))
+        XCTAssertTrue(ListImport.isConfident(.init(artists: ["Ray Barretto"], title: "Indestructible"), title: "Indestructible", author: "Ray Barretto & New World Spirit"))
+        XCTAssertFalse(ListImport.isConfident(.init(artists: ["Ray Barretto"], title: "Indestructible"), title: "Indestructible", author: "Otro Grupo"))
+    }
+
+    func testSpotifyLinksAndEmbedPage() {
+        XCTAssertEqual(SpotifyList.reference(from: "https://open.spotify.com/playlist/6uE2aDNkBUBCkGBe1Ryfx9?si=abc")?.id, "6uE2aDNkBUBCkGBe1Ryfx9")
+        XCTAssertEqual(SpotifyList.reference(from: "https://open.spotify.com/intl-es/album/6uE2aDNkBUBCkGBe1Ryfx9")?.kind, "album")
+        XCTAssertEqual(SpotifyList.reference(from: "spotify:playlist:6uE2aDNkBUBCkGBe1Ryfx9")?.kind, "playlist")
+        XCTAssertNil(SpotifyList.reference(from: "https://open.spotify.com/track/6uE2aDNkBUBCkGBe1Ryfx9"))
+        XCTAssertNil(SpotifyList.reference(from: "https://music.youtube.com/playlist?list=PL123"))
+
+        let page = #"""
+        <html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{
+        "type":"playlist","name":"Lista de prueba\n, 🔥","trackList":[
+        {"title":"Primera","subtitle":"Uno,\u00a0Dos"},{"title":"Segunda","subtitle":"Tres"},{"title":"","subtitle":"Nadie"}]}}}}}}</script></html>
+        """#
+        let list = SpotifyList.parseEmbed(html: page)
+        XCTAssertEqual(list?.name, "Lista de prueba")
+        XCTAssertEqual(list?.songs.map(\.title), ["Primera", "Segunda"])
+        XCTAssertEqual(list?.songs.first?.artists, ["Uno", "Dos"])
+        XCTAssertNil(SpotifyList.parseEmbed(html: "<html></html>"))
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.

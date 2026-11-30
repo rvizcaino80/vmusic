@@ -63,12 +63,14 @@ enum ListImport {
     // MARK: - Comparación de textos
 
     /// Texto reducido a letras y números, sin acentos, sin mayúsculas y sin lo que va entre paréntesis.
+    /// Los apóstrofos desaparecen sin dejar hueco: «Pa'l» y «Pal» quedan iguales.
     static func plain(_ text: String) -> String {
         let withoutNotes = text.replacingOccurrences(of: "[\\(\\[][^\\)\\]]*[\\)\\]]", with: " ", options: .regularExpression)
-        return withoutNotes.normalizedForSearch.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+        let joined = withoutNotes.replacingOccurrences(of: "['’‘`´]", with: "", options: .regularExpression)
+        return joined.normalizedForSearch.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
     }
 
-    /// Parecido entre dos textos ya reducidos con `plain` (0…1).
+    /// Parecido por palabras entre dos textos ya reducidos con `plain` (0…1).
     static func similarity(_ a: String, _ b: String) -> Double {
         guard !a.isEmpty, !b.isEmpty else { return 0 }
         if a == b { return 1 }
@@ -77,20 +79,60 @@ enum ListImport {
         return Double(ta.intersection(tb).count) / Double(max(ta.count, tb.count))
     }
 
+    /// Parecido letra a letra (0…1), sin contar los espacios: tolera una letra de más o de menos,
+    /// palabras pegadas o separadas y pequeñas erratas («Che Che Cole» y «Che Che Colé», «Tocala» y «Tócala»).
+    static func closeness(_ a: String, _ b: String) -> Double {
+        let x = Array(a.replacingOccurrences(of: " ", with: "")), y = Array(b.replacingOccurrences(of: " ", with: ""))
+        guard !x.isEmpty, !y.isEmpty else { return 0 }
+        if x == y { return 1 }
+        // Distancia de edición clásica, con dos filas.
+        var previous = Array(0...y.count)
+        var current = [Int](repeating: 0, count: y.count + 1)
+        for i in 1...x.count {
+            current[0] = i
+            for j in 1...y.count {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+            }
+            swap(&previous, &current)
+        }
+        return 1 - Double(previous[y.count]) / Double(max(x.count, y.count))
+    }
+
+    /// Dos títulos son el mismo, con algo de tolerancia. Los títulos muy cortos exigen coincidir más.
+    static func sameTitle(_ a: String, _ b: String) -> Bool {
+        let x = plain(a), y = plain(b)
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        if x == y { return true }
+        return closeness(x, y) >= (min(x.count, y.count) <= 6 ? 0.9 : 0.82)
+    }
+
+    /// El título encontrado corresponde al de la lista: igual con tolerancia, o lo contiene
+    /// (YouTube suele añadir «Remasterizado», «En vivo», el nombre del álbum…).
+    static func titleFits(_ wanted: String, _ found: String) -> Bool {
+        sameTitle(wanted, found) || similarity(plain(wanted), plain(found)) >= 0.6
+    }
+
     /// Algún artista de la lista se parece a alguno de los nombres dados.
     static func artistsMatch(_ wanted: [String], _ found: [String]) -> Bool {
         let a = wanted.map(plain).filter { !$0.isEmpty }, b = found.map(plain).filter { !$0.isEmpty }
-        return a.contains { x in b.contains { similarity(x, $0) >= 0.5 } }
+        return a.contains { x in b.contains { similarity(x, $0) >= 0.5 || closeness(x, $0) >= 0.82 } }
     }
 
-    /// Canción de la biblioteca que corresponde a una entrada de la lista: mismo título y algún artista en común.
+    /// Artistas de una entrada, también por separado cuando vienen juntos en un texto ("A/B", "A y B").
+    static func wantedArtists(_ item: ImportList.Item) -> [String] { item.artists + item.artists.flatMap(Metadata.splitArtists) }
+
+    /// El resultado de una búsqueda coincide en título y artista con la entrada de la lista.
+    static func isConfident(_ item: ImportList.Item, title: String, author: String) -> Bool {
+        titleFits(item.title, title) && !author.isEmpty && artistsMatch(wantedArtists(item), [author] + Metadata.splitArtists(author))
+    }
+
+    /// Canción de la biblioteca que corresponde a una entrada de la lista: mismo título (con algo de
+    /// tolerancia) y algún artista en común.
     static func findInLibrary(_ item: ImportList.Item, songs: [Song]) -> Song? {
-        let title = plain(item.title)
-        guard !title.isEmpty else { return nil }
-        // Los artistas de la lista pueden venir juntos en un texto ("A/B", "A y B").
-        let wanted = item.artists + item.artists.flatMap(Metadata.splitArtists)
+        guard !plain(item.title).isEmpty else { return nil }
+        let wanted = wantedArtists(item)
         return songs.first { song in
-            plain(song.name) == title && artistsMatch(wanted, song.artists.map(\.name) + [song.cantante ?? ""])
+            sameTitle(item.title, song.name) && artistsMatch(wanted, song.artists.map(\.name) + [song.cantante ?? ""])
         }
     }
 
@@ -136,14 +178,10 @@ enum ListImport {
             if result.status != 0, !detail.isEmpty { throw ToolError(message: String(detail.suffix(200))) }
             return nil
         }
-        let wantedTitle = plain(item.title)
-        let wantedArtists = item.artists + item.artists.flatMap(Metadata.splitArtists)
         // El primero cuyo título coincide; si ninguno coincide, el primero de la búsqueda, marcado como dudoso.
-        let best = found.first { similarity(wantedTitle, plain($0.title)) >= 0.6 } ?? found[0]
-        let titleOK = similarity(wantedTitle, plain(best.title)) >= 0.6
+        let best = found.first { titleFits(item.title, $0.title) } ?? found[0]
         let channel = await author(of: best.id) ?? ""
-        let artistOK = !channel.isEmpty && artistsMatch(wantedArtists, [channel] + Metadata.splitArtists(channel))
-        return ImportCandidate(id: best.id, title: best.title, author: channel, confident: titleOK && artistOK)
+        return ImportCandidate(id: best.id, title: best.title, author: channel, confident: isConfident(item, title: best.title, author: channel))
     }
 }
 
@@ -216,7 +254,11 @@ final class ListImportSession {
             if let song = ListImport.findInLibrary(item, songs: songs) { return Row(id: index, item: item, status: .owned(song.id)) }
             // Lo que ya se buscó otra vez se recupera sin volver a buscar.
             if let cached = ImportCache.lookup(item) {
-                if let candidate = cached { return Row(id: index, item: item, status: .found(candidate), selected: candidate.confident) }
+                if var candidate = cached {
+                    // Lo guardado como dudoso se vuelve a valorar: la comparación pudo mejorar desde entonces.
+                    if !candidate.confident { candidate.confident = ListImport.isConfident(item, title: candidate.title, author: candidate.author) }
+                    return Row(id: index, item: item, status: .found(candidate), selected: candidate.confident)
+                }
                 return Row(id: index, item: item, status: .notFound, selected: false)
             }
             return Row(id: index, item: item, status: .pending)

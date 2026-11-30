@@ -19,7 +19,7 @@ struct ImportListPanel: View {
             } else {
                 PanelHeader(title: "Importar lista")
                 Text("No hay ninguna lista abierta.").foregroundStyle(.secondary)
-                Button("Elegir archivo JSON") { model.openImportList() }
+                Button("Importar lista") { model.openImportList() }
                 Spacer()
             }
         }
@@ -149,18 +149,23 @@ struct ImportListPanel: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             status(row).frame(maxWidth: .infinity, alignment: .leading)
-            if let found {
-                Button("Ver") {
-                    if let url = URL(string: "https://music.youtube.com/watch?v=\(found.id)") { NSWorkspace.shared.open(url) }
+            // Las acciones ocupan siempre el mismo ancho: así la columna de estado empieza en el mismo
+            // punto en todas las filas, tengan botones o no.
+            HStack(spacing: 8) {
+                if let found {
+                    Button("Ver") {
+                        if let url = URL(string: "https://music.youtube.com/watch?v=\(found.id)") { NSWorkspace.shared.open(url) }
+                    }
+                    .tip("Abre en el navegador lo que se encontró, para escucharlo")
                 }
-                .tip("Abre en el navegador lo que se encontró, para escucharlo")
+                if !isOwned(row), row.status != .searching {
+                    Button("Enlace") { askLink(row, session: session) }
+                        .tip("Pegar el enlace del vídeo correcto de YouTube Music o YouTube")
+                    Button { session.retry(row.id) } label: { Image(systemName: "arrow.clockwise") }
+                        .tip("Volver a buscar").accessibilityLabel("Volver a buscar \(row.item.title)")
+                }
             }
-            if !isOwned(row), row.status != .searching {
-                Button("Enlace") { askLink(row, session: session) }
-                    .tip("Pegar el enlace del vídeo correcto de YouTube Music o YouTube")
-                Button { session.retry(row.id) } label: { Image(systemName: "arrow.clockwise") }
-                    .tip("Volver a buscar").accessibilityLabel("Volver a buscar \(row.item.title)")
-            }
+            .frame(width: 190, alignment: .trailing)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .opacity(isOwned(row) ? 0.55 : 1)
@@ -169,7 +174,7 @@ struct ImportListPanel: View {
     @ViewBuilder private func status(_ row: Row) -> some View {
         switch row.status {
         case .owned:
-            Text("Ya la tienes").foregroundStyle(Ink.success)
+            Label("Ya la tienes", systemImage: "checkmark.circle.fill").foregroundStyle(Ink.success)
         case .pending:
             Text("Sin buscar").foregroundStyle(Ink.gray(0.5))
         case .searching:
@@ -278,8 +283,45 @@ struct ImportListPanel: View {
 }
 
 extension AppModel {
-    /// Pide un archivo JSON con una lista de canciones y abre el panel de importación.
+    /// Pregunta de dónde sale la lista: un enlace de Spotify o un archivo JSON.
     func openImportList() {
+        choose(title: "Importar lista", message: "La app marca las canciones que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.",
+               options: [
+                ("Enlace de Spotify", { [weak self] in
+                    // El diálogo de opciones se cierra al elegir; el del enlace se abre justo después.
+                    DispatchQueue.main.async {
+                        self?.prompt(title: "Enlace de Spotify", message: "Pega el enlace de una playlist o un álbum públicos. Se leen hasta las primeras 100 canciones.",
+                                     placeholder: "https://open.spotify.com/playlist/…", initial: "", confirm: "Leer la lista") { text in
+                            self?.importSpotifyList(text)
+                        }
+                    }
+                }),
+                ("Archivo JSON", { [weak self] in DispatchQueue.main.async { self?.openImportFile() } }),
+               ])
+    }
+
+    /// Lee una playlist o álbum de Spotify y abre el panel de importación con sus canciones.
+    func importSpotifyList(_ link: String) {
+        guard let reference = SpotifyList.reference(from: link) else {
+            showToast("Ese enlace no es de una playlist ni de un álbum de Spotify", error: true)
+            return
+        }
+        showToast("Leyendo la lista de Spotify…")
+        Task { @MainActor in
+            do {
+                let list = try await SpotifyList.fetch(kind: reference.kind, id: reference.id)
+                listImport?.stopSearch()
+                listImport = ListImportSession(list: list, model: self)
+                panel = .importList
+                showToast("\(list.songs.count) canciones leídas de Spotify")
+            } catch {
+                report(error)
+            }
+        }
+    }
+
+    /// Pide un archivo JSON con una lista de canciones y abre el panel de importación.
+    func openImportFile() {
         let panel = NSOpenPanel()
         panel.title = "Lista de canciones"
         panel.allowedContentTypes = [.json]

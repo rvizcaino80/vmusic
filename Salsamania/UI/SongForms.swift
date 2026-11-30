@@ -505,6 +505,8 @@ struct DownloadPanel: View {
     @State private var loadingInfo = false
     @State private var message: String?
     @State private var playlistID: String?
+    /// El enlace pegado es una playlist o un álbum de Spotify.
+    @State private var spotifyLink = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -513,7 +515,7 @@ struct DownloadPanel: View {
                     Button("Volver a la lista") { model.panel = .importList }
                 }
                 Button("Importar lista") { model.openImportList() }
-                    .helpTip("Abre un archivo JSON con una lista de canciones (artista y título). La app marca las que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.")
+                    .helpTip("Importa una lista desde un enlace de Spotify (playlist o álbum) o desde un archivo JSON. La app marca las canciones que ya tienes, busca las demás en YouTube Music y te deja revisarlas antes de descargar.")
             }
             Form {
                 Section {
@@ -524,6 +526,13 @@ struct DownloadPanel: View {
                             Text("Este enlace pertenece a una playlist.").foregroundStyle(.secondary)
                             Spacer()
                             Button("Descargar la playlist entera") { model.panel = .downloadPlaylist(playlistID) }
+                        }
+                    }
+                    if spotifyLink {
+                        HStack(spacing: 8) {
+                            Text("Este enlace es una lista de Spotify.").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Importar la lista") { model.importSpotifyList(url) }
                         }
                     }
                     if loadingInfo { ProgressView().controlSize(.small) }
@@ -624,12 +633,14 @@ struct DownloadPanel: View {
         guard !text.isEmpty else {
             videoID = nil
             playlistID = nil
+            spotifyLink = false
             return
         }
         playlistID = DownloadManager.playlistID(from: text)
+        spotifyLink = SpotifyList.reference(from: text) != nil
         guard let id = Metadata.videoID(from: text) else {
             videoID = nil
-            if playlistID == nil { message = "El enlace debe ser de YouTube Music o YouTube." }
+            if playlistID == nil && !spotifyLink { message = "El enlace debe ser de YouTube Music o YouTube." }
             return
         }
         guard id != videoID else { return }
