@@ -101,7 +101,7 @@ struct ModernDeckView: View {
             }
             .frame(height: 30)
         }
-        .padding(16)
+        .padding(DeckFill.inset)
         .frame(maxWidth: .infinity)
         // Mientras suena, el fondo de la tarjeta se va llenando con el color del deck al ritmo de la canción.
         .background(DeckFill(deck: deck, color: color))
@@ -163,16 +163,19 @@ struct ModernDeckView: View {
 }
 
 /// Fondo de avance del deck que suena: se llena de izquierda a derecha, muy tenue.
-/// Vista aparte: cambia con cada avance de la reproducción.
+/// Su borde coincide con el cursor de la onda: usa la misma escala (la canción entera) y el mismo
+/// margen que la onda tiene dentro de la tarjeta. Vista aparte: cambia con cada avance de la reproducción.
 private struct DeckFill: View {
     let deck: Deck
     let color: Color
+    /// Margen interior de la tarjeta del deck, que es donde empieza y termina la onda.
+    static let inset: CGFloat = 16
 
     var body: some View {
-        let span = deck.endMark - deck.startMark
-        let fraction = deck.status.isSounding && span > 0 ? min(1, max(0, (deck.position - deck.startMark) / span)) : 0
+        let fraction = deck.status.isSounding && deck.duration > 0 ? min(1, max(0, deck.position / deck.duration)) : 0
         GeometryReader { geo in
-            Rectangle().fill(color.opacity(0.10)).frame(width: geo.size.width * fraction)
+            let edge = Self.inset + max(0, geo.size.width - 2 * Self.inset) * fraction
+            Rectangle().fill(color.opacity(0.10)).frame(width: deck.status.isSounding ? edge : 0)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityHidden(true)
