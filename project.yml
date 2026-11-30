@@ -12,7 +12,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.0.0"
-    CURRENT_PROJECT_VERSION: "202611300857"
+    CURRENT_PROJECT_VERSION: "202611300912"
     ARCHS: arm64
     ONLY_ACTIVE_ARCH: YES
     CODE_SIGN_IDENTITY: "-"
@@ -41,7 +41,7 @@ targets:
         NSHumanReadableCopyright: Rogers Vizcaino
         NSPrincipalClass: NSApplication
         # Actualizaciones automáticas (Sparkle)
-        SUFeedURL: https://github.com/rvizcaino80/salsamania-mac/releases/latest/download/appcast.xml
+        SUFeedURL: https://github.com/rvizcaino80/vmusic/releases/latest/download/appcast.xml
         SUPublicEDKey: "Vk7ZERCs6loqxzO0oUK3eFh6B3/b5oXHAgJbzp4OYQs="
         SUEnableAutomaticChecks: true
         SUScheduledCheckInterval: 86400

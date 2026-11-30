@@ -10,7 +10,9 @@ set -euo pipefail
 
 VERSION="${1:?Uso: scripts/release.sh <versión> [--publish]}"
 PUBLISH="${2:-}"
-REPO="rvizcaino80/salsamania-mac"
+REPO="rvizcaino80/vmusic"
+# Rama de ese repositorio con el código nativo (la principal conserva la app Electron anterior).
+BRANCH="native"
 ROOT="${0:A:h:h}"
 cd "$ROOT"
 
@@ -37,7 +39,10 @@ ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 echo "Listo: $ZIP y dist/appcast.xml (versión $VERSION, compilación $BUILD)"
 
 if [[ "$PUBLISH" == "--publish" ]]; then
-  gh release create "v$VERSION" "$ZIP" dist/appcast.xml --repo "$REPO" --title "Salsamanía $VERSION" --notes "Versión $VERSION"
+  # El release etiqueta la rama remota: lo que se publica tiene que estar subido.
+  git fetch -q origin "$BRANCH" 2>/dev/null || true
+  [[ "$(git rev-parse HEAD)" == "$(git rev-parse "origin/$BRANCH" 2>/dev/null)" ]] || { echo "Sube primero los cambios a origin/$BRANCH"; exit 1; }
+  gh release create "v$VERSION" "$ZIP" dist/appcast.xml --repo "$REPO" --target "$BRANCH" --latest --title "Salsamanía $VERSION" --notes "Versión $VERSION"
   echo "Publicado en https://github.com/$REPO/releases/tag/v$VERSION"
 else
   echo "No se publicó nada. Para publicar: scripts/release.sh $VERSION --publish"
