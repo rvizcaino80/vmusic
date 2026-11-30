@@ -44,6 +44,7 @@ struct SalsamaniaApp: App {
                 Button("Agregar MP3") { model?.panel = .addMP3 }.keyboardShortcut("3", modifiers: .command)
                 Button("Historial") { model?.panel = .history }.keyboardShortcut("4", modifiers: .command)
                 Button("Playlists") { model?.panel = .playlists }.keyboardShortcut("5", modifiers: .command)
+                Button("Automatizaciones") { model?.panel = .automations }.keyboardShortcut("6", modifiers: .command)
                 Divider()
                 Button("Ajustes") { model?.panel = .settings }.keyboardShortcut(",", modifiers: .command)
             }

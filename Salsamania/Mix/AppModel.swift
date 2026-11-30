@@ -3,7 +3,7 @@ import QuartzCore
 import MediaPlayer
 
 enum Panel: Hashable {
-    case library, download, addMP3, history, playlists, artists, tags, settings, problems, effects
+    case library, download, addMP3, history, playlists, artists, tags, settings, problems, effects, automations
     case edit(Int64)
     case wave(Int64)
     /// Edición de varias canciones a la vez.
@@ -189,7 +189,7 @@ final class AppModel {
             let first = library.songs.first?.id ?? 0
             let map: [String: Panel?] = ["none": nil, "library": .library, "download": .download, "addMP3": .addMP3, "history": .history,
                                          "playlists": .playlists, "artists": .artists, "tags": .tags,
-                                         "settings": .settings, "problems": .problems, "effects": .effects,
+                                         "settings": .settings, "problems": .problems, "effects": .effects, "automations": .automations,
                                          "batch": .batch(Array(library.songs.prefix(6).map(\.id))), "edit": .edit(first), "wave": .wave(first)]
             if let value = map[name] { panel = value }
         }

@@ -322,6 +322,7 @@ struct Sidebar: View {
             item(.history, "asset:IconHistory", "Historial")
             item(.playlists, "asset:IconPlaylist", "Playlists")
             item(.effects, "asset:IconSound", "Efectos de ambiente")
+            item(.automations, "asset:IconRobot", "Automatizaciones")
             Spacer()
             // Solo aparece cuando hay algo que arreglar.
             if !model.library.missingFiles.isEmpty {
@@ -393,6 +394,7 @@ struct PanelContainer: View {
             case .settings: SettingsPanel()
             case .problems: ProblemsPanel()
             case .effects: EffectsPanel()
+            case .automations: AutomationsPanel()
             case .edit(let id): EditPanel(songID: id).id(id)
             case .batch(let ids): BatchEditPanel(songIDs: ids).id(ids)
             case .downloadPlaylist(let list): PlaylistDownloadPanel(listID: list).id(list)

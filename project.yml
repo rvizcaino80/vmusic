@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+  developmentLanguage: es
 packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
@@ -32,6 +33,9 @@ targets:
       path: Salsamania/Info.plist
       properties:
         CFBundleDisplayName: Salsamanía
+        # La app está solo en español: así las ventanas del sistema y de Sparkle salen en español.
+        CFBundleDevelopmentRegion: es
+        CFBundleLocalizations: [es]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleIconFile: AppIcon

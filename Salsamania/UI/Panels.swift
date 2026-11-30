@@ -245,7 +245,7 @@ struct SettingsPanel: View {
                         Stepper("\(settings.baseSpeed > 0 ? "+" : "")\(settings.baseSpeed)", value: $settings.baseSpeed, in: -20...20)
                     }
                     Toggle("Igualar el tempo durante la mezcla", isOn: $settings.matchTempo)
-                        .tip("La canción que entra se acerca al tempo de la que sale (hasta un 8 %) y vuelve al suyo en 10 segundos")
+                        .helpTip("La canción que entra se acerca al tempo de la que sale (hasta un 8 %) y vuelve al suyo en 10 segundos")
                 }
                 Section("Salidas de audio") {
                     LabeledContent("Dispositivo principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }
@@ -258,15 +258,41 @@ struct SettingsPanel: View {
                     LabeledContent("Historial reciente") {
                         Stepper("\(settings.historyLimit) canciones", value: $settings.historyLimit, in: 1...200)
                     }
-                    DisclosureGroup("Excluir etiquetas (\(settings.excludedTagIDs.count))") {
-                        ForEach(model.library.tags) { tag in
-                            Toggle(tag.name, isOn: Binding(
-                                get: { settings.excludedTagIDs.contains(tag.id) },
-                                set: { if $0 { settings.excludedTagIDs.insert(tag.id) } else { settings.excludedTagIDs.remove(tag.id) } }))
-                                .toggleStyle(CheckToggleStyle())
+                    // Etiquetas excluidas: pastillas que se activan con un clic, en vez de una lista larga de casillas.
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Etiquetas excluidas")
+                            Spacer()
+                            Text(settings.excludedTagIDs.isEmpty ? "Ninguna" : "\(settings.excludedTagIDs.count)")
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Text("Las etiquetas excluidas quedan desmarcadas en el filtro de la biblioteca hasta que las marques ahí. Clic en una para excluirla o volver a incluirla.")
+                            .font(.gl(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        FlowLayout(spacing: 6) {
+                            ForEach(model.library.tags) { tag in
+                                let excluded = settings.excludedTagIDs.contains(tag.id)
+                                Button {
+                                    if excluded { settings.excludedTagIDs.remove(tag.id) } else { settings.excludedTagIDs.insert(tag.id) }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if excluded { Image(systemName: "eye.slash.fill").font(.system(size: 10, weight: .semibold)) }
+                                        Text(tag.name).lineLimit(1)
+                                    }
+                                    .font(.gl(.callout).weight(.medium))
+                                    .foregroundStyle(excluded ? Ink.onAccent : Ink.gray(0.2))
+                                    .padding(.horizontal, 11).frame(height: 28)
+                                    .background(Capsule().fill(excluded ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.94))))
+                                    .overlay(Capsule().strokeBorder(excluded ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Ink.gray(0.82)), lineWidth: 1))
+                                    .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(tag.name)
+                                .accessibilityValue(excluded ? "Excluida" : "Incluida")
+                            }
                         }
                     }
-                    Toggle("Funciones avanzadas", isOn: $settings.showAdvanced)
+                    Toggle("Filtros avanzados en la biblioteca", isOn: $settings.showAdvanced)
+                        .helpTip("Añade a las listas de artistas y etiquetas un buscador y el modo Unión o Intersección")
                     Toggle("Actualizar portadas automáticamente", isOn: $settings.autoUpdateCovers)
                 }
                 Section("Apariencia") {
@@ -288,7 +314,7 @@ struct SettingsPanel: View {
                                 InputField(placeholder: AppSettings.defaultLogoText, text: $settings.logoText)
                                 Button("Original") { settings.logoText = AppSettings.defaultLogoText }
                                     .disabled(settings.usesOriginalLogo)
-                                    .tip("Volver al logo original de Salsamanía")
+                                    .helpTip("Volver al logo original de Salsamanía")
                             }
                             .frame(width: 280)
                         }

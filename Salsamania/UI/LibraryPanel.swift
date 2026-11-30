@@ -108,7 +108,7 @@ struct LibraryPanel: View {
             }
             if selection.count > 1 {
                 Button("Editar \(selection.count)") { model.panel = .batch(selected(songs).map(\.id)) }
-                    .tip("Cambiar etiquetas o artistas de todas las canciones seleccionadas")
+                    .helpTip("Cambiar etiquetas o artistas de todas las canciones seleccionadas")
             } else {
                 Button("Info") { if let id = selection.first { model.panel = .edit(id) } }.disabled(selection.count != 1)
             }
@@ -126,7 +126,7 @@ struct LibraryPanel: View {
                     .disabled(selection.isEmpty)
             }
         }
-        .tip("⌥ clic en Agregar / Al comienzo / Al final: ignorar marcas de inicio y fin")
+        .helpTip("⌥ clic en Agregar, Al comienzo o Al final: la canción suena completa, sin sus marcas de inicio y fin. Aleatorio baraja y pone primero las menos reproducidas. Para seleccionar varias sueltas: ⌘ clic; para un tramo: ⇧ clic.")
     }
 
     // MARK: - Tabla

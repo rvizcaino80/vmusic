@@ -197,7 +197,7 @@ struct PlaylistDownloadPanel: View {
                 Button(onlyPlaylist ? "Crear playlist" : "Descargar \(chosen.count) canciones", action: submit)
                     .buttonStyle(PanelButtonStyle(primary: true))
                     .disabled(submitDisabled)
-                    .tip(submitTip)
+                    .helpTip(submitTip)
             }
         }
     }

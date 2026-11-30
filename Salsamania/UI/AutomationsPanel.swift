@@ -1,0 +1,187 @@
+import SwiftUI
+
+/// Automatizaciones: funciones que arman o deciden cosas por el usuario.
+/// Cada una es un grupo; por ahora solo está Sets.
+struct AutomationsPanel: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Automatizaciones")
+            Text("Sets").font(.gl(.headline))
+                .accessibilityAddTraits(.isHeader)
+            SetBuilderView(model: model)
+        }
+        .padding(20)
+    }
+}
+
+// MARK: - Sets
+
+private struct SetBuilderView: View {
+    let model: AppModel
+    @State private var blocks: [SetBuilder.Block] = []
+    @State private var options = SetBuilder.Options()
+    @State private var loaded = false
+
+    private var tags: [Tag] { model.library.assignableTags }
+    private var available: [Song] { model.library.songs.filter { !model.library.missingFiles.contains($0.id) } }
+    private var byCount: Bool { options.measure == .songs }
+    private var totalText: String {
+        if byCount {
+            let count = blocks.reduce(0) { $0 + $1.songs }
+            return count == 1 ? "1 canción" : "\(count) canciones"
+        }
+        return SetBuilder.describe(seconds: Double(blocks.reduce(0) { $0 + $1.minutes }) * 60)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Define bloques de etiqueta y tamaño. La app elige canciones para cada uno, sin repetir ninguna.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Text("Medir los bloques por")
+                Picker("Medir los bloques por", selection: $options.measure) {
+                    Text("Cantidad de canciones").tag(SetBuilder.Measure.songs)
+                    Text("Tiempo").tag(SetBuilder.Measure.minutes)
+                }
+                .pickerStyle(.segmented).fixedSize().labelsHidden()
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in row(index: index, block: block) }
+                    HStack {
+                        Button("Añadir bloque") { addBlock() }.disabled(tags.isEmpty)
+                        Spacer()
+                        Text("\(options.repeatBlocks ? "Total por vuelta" : "Total"): \(totalText)").foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .padding(.top, 2)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Repetir", isOn: $options.repeatBlocks)
+                            .helpTip("Repite la secuencia de bloques hasta que a uno le falten canciones")
+                        Toggle("Evitar el mismo artista dos veces seguidas", isOn: $options.avoidArtistRepeat)
+                        Toggle("Preferir las menos reproducidas", isOn: $options.leastPlayedFirst)
+                        Toggle("Ordenar cada bloque de menor a mayor tempo", isOn: $options.sortByTempo)
+                    }
+                    .toggleStyle(CheckToggleStyle())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.gray(0.925)))
+                    .padding(.top, 6)
+                }
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Agregar al final de la cola") { generate(replace: false) }.disabled(blocks.isEmpty)
+                Button("Reemplazar la cola") { generate(replace: true) }
+                    .buttonStyle(PanelButtonStyle(primary: true)).disabled(blocks.isEmpty)
+            }
+        }
+        .onAppear(perform: restore)
+        .onChange(of: blocks) { _, _ in persist() }
+        .onChange(of: options) { _, _ in persist() }
+    }
+
+    private func row(index: Int, block: SetBuilder.Block) -> some View {
+        let pool = SetBuilder.candidates(available, tagID: block.tagID, excluding: [])
+        let poolSeconds = pool.reduce(0.0) { $0 + SetBuilder.playSeconds($1) }
+        let short = byCount ? pool.count < block.songs : poolSeconds < Double(block.minutes) * 60
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("\(index + 1)").font(.gl(.body).weight(.bold)).foregroundStyle(Ink.onAccent)
+                    .frame(width: 24, height: 24).background(Circle().fill(.tint))
+                InputPicker(options: tags.map { ($0.id, $0.name) }, selection: Binding(
+                    get: { block.tagID }, set: { value in update(block.id) { $0.tagID = value } }))
+                Spacer(minLength: 4)
+                ButtonGroup {
+                    Button {
+                        update(block.id) { if byCount { $0.songs = max(1, $0.songs - 1) } else { $0.minutes = max(5, $0.minutes - 5) } }
+                    } label: { GroupLabel("−") }
+                        .accessibilityLabel(byCount ? "Una canción menos" : "Cinco minutos menos")
+                    GroupDivider()
+                    Text(byCount ? (block.songs == 1 ? "1 canción" : "\(block.songs) canciones") : "\(block.minutes) min")
+                        .font(.gl(.body).weight(.medium)).monospacedDigit().foregroundStyle(Ink.gray(0.12))
+                        .frame(width: byCount ? 104 : 70)
+                    GroupDivider()
+                    Button {
+                        update(block.id) { if byCount { $0.songs = min(100, $0.songs + 1) } else { $0.minutes = min(240, $0.minutes + 5) } }
+                    } label: { GroupLabel("+") }
+                        .accessibilityLabel(byCount ? "Una canción más" : "Cinco minutos más")
+                }
+                Button { blocks.removeAll { $0.id == block.id } } label: {
+                    Image(systemName: "trash").foregroundStyle(Color(hex: 0xb91c1c)).frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).tip("Quitar bloque").accessibilityLabel("Quitar bloque \(index + 1)")
+            }
+            Text(short
+                 ? "Solo hay \(pool.count == 1 ? "1 canción" : "\(pool.count) canciones") (\(SetBuilder.describe(seconds: poolSeconds))) con esta etiqueta: el bloque quedará más corto."
+                 : "\(pool.count) canciones disponibles (\(SetBuilder.describe(seconds: poolSeconds)))")
+                .foregroundStyle(short ? Ink.warning : Ink.gray(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(shape.fill(Ink.gray(1)))
+        .overlay(shape.strokeBorder(Ink.gray(0.82), lineWidth: 1))
+    }
+
+    private func update(_ id: UUID, _ change: (inout SetBuilder.Block) -> Void) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
+        change(&blocks[index])
+    }
+
+    private func addBlock() {
+        // Propone la primera etiqueta que aún no esté en ningún bloque.
+        let used = Set(blocks.map(\.tagID))
+        guard let tag = tags.first(where: { !used.contains($0.id) }) ?? tags.first else { return }
+        blocks.append(.init(tagID: tag.id, minutes: 30))
+    }
+
+    private func generate(replace: Bool) {
+        // No se repite lo que ya está en los decks ni, al agregar, lo que ya está en la cola.
+        var excluded = Set(model.audio.decks.compactMap { $0.song?.id })
+        if !replace { excluded.formUnion(model.mixer.queue.map(\.song.id)) }
+        let groups = SetBuilder.build(songs: available.shuffled(), blocks: blocks, options: options, excluding: excluded)
+        let songs = groups.flatMap { $0 }
+        guard !songs.isEmpty else {
+            model.showToast("No hay canciones disponibles para esos bloques", error: true)
+            return
+        }
+        if replace { model.mixer.replaceQueue(with: songs) } else { model.mixer.add(songs, mode: .append) }
+        let seconds = songs.reduce(0.0) { $0 + SetBuilder.playSeconds($1) }
+        model.showToast("Set armado: \(songs.count) canciones, \(SetBuilder.describe(seconds: seconds))")
+        model.panel = nil
+    }
+
+    // MARK: Persistencia
+
+    private func restore() {
+        guard !loaded else { return }
+        loaded = true
+        let defaults = UserDefaults.standard
+        let valid = Set(tags.map(\.id))
+        if let saved = defaults.array(forKey: "setBuilder.blocks") as? [[Int]] {
+            // Los bloques guardados antes de existir la medida por canciones traen solo etiqueta y minutos.
+            blocks = saved.compactMap { item in
+                guard item.count >= 2, valid.contains(Int64(item[0])) else { return nil }
+                return .init(tagID: Int64(item[0]), minutes: item[1], songs: item.count > 2 ? max(1, item[2]) : 5)
+            }
+        }
+        if let saved = defaults.array(forKey: "setBuilder.options") as? [Bool], saved.count == 3 {
+            options = .init(avoidArtistRepeat: saved[0], leastPlayedFirst: saved[1], sortByTempo: saved[2])
+        }
+        // Por cantidad de canciones salvo que se haya elegido medir por tiempo.
+        options.measure = defaults.string(forKey: "setBuilder.measure") == "minutes" ? .minutes : .songs
+        options.repeatBlocks = defaults.bool(forKey: "setBuilder.repeat")
+    }
+
+    private func persist() {
+        guard loaded else { return }
+        let defaults = UserDefaults.standard
+        defaults.set(blocks.map { [Int($0.tagID), $0.minutes, $0.songs] }, forKey: "setBuilder.blocks")
+        defaults.set(options.measure == .minutes ? "minutes" : "songs", forKey: "setBuilder.measure")
+        defaults.set(options.repeatBlocks, forKey: "setBuilder.repeat")
+        defaults.set([options.avoidArtistRepeat, options.leastPlayedFirst, options.sortByTempo], forKey: "setBuilder.options")
+    }
+}

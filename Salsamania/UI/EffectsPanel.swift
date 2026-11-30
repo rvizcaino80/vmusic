@@ -34,9 +34,9 @@ struct EffectsPanel: View {
                 Slider(value: Bindable(board).masterVolume, in: 0...1).frame(maxWidth: 260)
                     .accessibilityLabel("Volumen general de los efectos")
                 Text("\(Int((board.masterVolume * 100).rounded())) %").monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
+                HelpIcon(text: "Volumen general: se aplica a todos los efectos. Cada uno tiene además el suyo, al editarlo.")
                 Spacer()
             }
-            .tip("Volumen general: se aplica a todos los efectos. Cada uno tiene además el suyo, al editarlo.")
 
             HStack(spacing: 10) {
                 Toggle("Atenuar la música al reproducir", isOn: Bindable(board).duckMusic)
@@ -47,9 +47,9 @@ struct EffectsPanel: View {
                         .accessibilityLabel("Cuánto se atenúa la música")
                     Text("\(Int((board.duckAmount * 100).rounded())) %").monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
                 }
+                HelpIcon(text: "Mientras suena un efecto, la música baja ese porcentaje y vuelve a su volumen al terminar.")
                 Spacer()
             }
-            .tip("Mientras suena un efecto, la música baja ese porcentaje y vuelve a su volumen al terminar.")
 
             if editing != nil { form }
 
@@ -231,7 +231,7 @@ struct EffectsPanel: View {
                     // El selector del sistema escribe en el campo que tiene el foco.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.orderFrontCharacterPalette(nil) }
                 }
-                .tip("Abre el selector de emojis del sistema, con buscador y tonos de piel. Lo que elijas queda como emoji del efecto.")
+                .helpTip("Abre el selector de emojis del sistema, con buscador y tonos de piel. Lo que elijas queda como portada del efecto.")
                 Spacer()
             }
             ScrollView {

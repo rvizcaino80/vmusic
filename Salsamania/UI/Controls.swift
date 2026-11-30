@@ -161,7 +161,39 @@ private struct TipModifier: ViewModifier {
 
 extension View {
     /// Ayuda emergente con el estilo de la app (sustituye al tooltip del sistema).
+    /// Aparece al dejar el cursor sobre el propio control: se usa en la ventana principal y,
+    /// en los paneles, solo para nombrar botones que son un icono o un segmento.
     func tip(_ text: String) -> some View { modifier(TipModifier(text: text)) }
+
+    /// Ayuda de los paneles: un icono de interrogación junto al control, que muestra el texto al pasar el cursor.
+    func helpTip(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            self.accessibilityHint(text)
+            if !text.isEmpty { HelpIcon(text: text) }
+        }
+    }
+}
+
+/// Icono de ayuda de los paneles. Muestra su texto en cuanto el cursor entra, sin espera.
+struct HelpIcon: View {
+    let text: String
+    @State private var id = UUID()
+    @State private var hovering = false
+
+    var body: some View {
+        Image("IconHelp").resizable().scaledToFit().frame(width: 15, height: 15)
+            .foregroundStyle(Ink.gray(hovering ? 0.25 : 0.55))
+            .frame(width: 20, height: 20)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                hovering = inside
+                if inside { TooltipWindow.shared.show(text, owner: id) } else { TooltipWindow.shared.hide(owner: id) }
+            }
+            .onDisappear { TooltipWindow.shared.hide(owner: id) }
+            .accessibilityElement()
+            .accessibilityLabel("Ayuda")
+            .accessibilityValue(text)
+    }
 }
 
 // MARK: - Campos y selectores de los paneles

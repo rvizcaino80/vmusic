@@ -274,13 +274,16 @@ struct EditPanel: View {
                         LabeledContent("Tempo y tonalidad") {
                             HStack(spacing: 6) {
                                 if let bpm = song.bpm {
-                                    InfoBadge(text: String(format: "%.0f BPM", bpm)).tip("Tempo estimado. Puede salir al doble o a la mitad del real.")
+                                    InfoBadge(text: String(format: "%.0f BPM", bpm))
                                 }
                                 if let key = song.musicalKey {
                                     InfoBadge(text: TrackAnalysis.camelot(for: key).map { "\($0) · \(key)" } ?? key)
-                                        .tip("Tonalidad estimada, con su código Camelot.")
                                 }
-                                if song.bpm == nil && song.musicalKey == nil { Text("Sin analizar").foregroundStyle(.secondary) }
+                                if song.bpm == nil && song.musicalKey == nil {
+                                    Text("Sin analizar").foregroundStyle(.secondary)
+                                } else {
+                                    HelpIcon(text: "Tempo y tonalidad estimados por la app. El tempo puede salir al doble o a la mitad del real; la tonalidad lleva su código Camelot.")
+                                }
                             }
                         }
                         LabeledContent("Reproducciones") { Text("\(song.playCount)") }
