@@ -62,7 +62,21 @@ struct LibraryPanel: View {
         FilterList(title: "Etiquetas", noun: "esta etiqueta", items: library.tags.map { ($0.id, $0.name) },
                    deselected: Bindable(library).deselectedTags, rejected: library.rejectedTags, onReject: { library.toggleRejected(tag: $0) },
                    mode: Bindable(library).tagMode, filter: $tagFilter,
-                   onAll: { library.selectAllTags(includeExcluded: $0) }, onNone: library.selectNoTags, onSolo: library.selectOnlyTag, model: model)
+                   onAll: { library.selectAllTags(includeExcluded: $0) }, onNone: library.selectNoTags, onSolo: library.selectOnlyTag, model: model,
+                   accessory: model.continuous.ambiences.isEmpty ? nil : AnyView(ambienceMenu))
+    }
+
+    /// Filtra por un ambiente: sus etiquetas, todos los artistas y sin búsqueda.
+    private var ambienceMenu: some View {
+        Menu {
+            ForEach(model.continuous.ambiences) { ambience in
+                Button(ambience.name) { library.apply(ambience: ambience) }
+            }
+        } label: {
+            Text("Ambiente")
+        }
+        .menuStyle(.button).fixedSize()
+        .tip("Marca solo las etiquetas de un ambiente (las que puede poner la Autosesión), todos los artistas y limpia la búsqueda")
     }
 
     // MARK: - Acciones
@@ -457,6 +471,8 @@ struct FilterList: View {
     let onNone: () -> Void
     let onSolo: (Int64) -> Void
     let model: AppModel
+    /// Control extra en la cabecera, antes de «Todos / Ninguno» (el menú de ambientes en Etiquetas).
+    var accessory: AnyView? = nil
 
     var body: some View {
         let query = filter.trimmed.normalizedForSearch
@@ -470,6 +486,7 @@ struct FilterList: View {
                         .tip("Elementos en «sin»: las canciones que los tengan no aparecen. Clic derecho en uno para cambiarlo.")
                 }
                 Spacer(minLength: 4)
+                if let accessory { accessory }
                 // ⌥ clic en "Todos" incluye también las etiquetas excluidas en Ajustes.
                 ButtonGroup {
                     Button { onAll(NSEvent.modifierFlags.contains(.option)) } label: { GroupLabel("Todos") }

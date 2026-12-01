@@ -230,6 +230,26 @@ final class Library {
         rejectedTags = []
         deselectedTags = includeExcluded ? [] : settings.excludedTagIDs
     }
+    /// Deja la lista con lo que un ambiente puede poner: sus etiquetas con canciones por tanda (las mismas
+    /// reglas que la Autosesión), todos los artistas, sin búsqueda y con «Unión» en los dos filtros.
+    /// Si el ambiente es «solo estas etiquetas», las demás quedan en «sin» en vez de desmarcadas.
+    func apply(ambience: Ambience) {
+        search = ""
+        selectAllArtists()
+        artistMode = .any
+        let excluded = settings.excludedTagIDs
+        let off = Set(assignableTags.filter { ambience.weight(for: $0.id, excluded: excluded) == 0 }.map(\.id))
+        // «Agregado reciente» no cuenta en los ambientes: se desmarca para que no cuele canciones de otros géneros.
+        let recent: Set<Int64> = tags.contains { $0.id == Tag.recentID } ? [Tag.recentID] : []
+        if ambience.exclusive {
+            deselectedTags = recent
+            rejectedTags = off
+        } else {
+            rejectedTags = []
+            deselectedTags = off.union(recent)
+        }
+        tagMode = .any
+    }
     func selectNoTags() {
         rejectedTags = []
         deselectedTags = Set(tags.map(\.id))
