@@ -140,7 +140,7 @@ struct LibraryPanel: View {
 
     // Anchos de columna compartidos por el encabezado y las filas.
     fileprivate enum Column {
-        static let actions: CGFloat = 78, duration: CGFloat = 76, plays: CGFloat = 48, decks: CGFloat = 118
+        static let actions: CGFloat = 138, duration: CGFloat = 76, plays: CGFloat = 48, decks: CGFloat = 118
     }
 
     /// Lista propia en vez de `Table`: solo construye las filas visibles, así que filtrar, ordenar o abrir
@@ -337,7 +337,7 @@ struct PreviewCell: View {
             }, onRelease: { model.audio.preview.stop() }) {
                 Image(systemName: "headphones").foregroundStyle(active ? Ink.onAccent : Color.primary)
             }
-            .frame(width: 30, height: 22)
+            .frame(width: 90, height: 22)
             .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 5))
             .accessibilityLabel("Pre-escucha de \(song.name)")
 
