@@ -335,10 +335,16 @@ struct PreviewCell: View {
             HoldButton(onPress: { ratio in
                 model.audio.preview.start(song: song, source: "library-\(song.id)", ratio: ratio)
             }, onRelease: { model.audio.preview.stop() }) {
-                Image(systemName: "headphones").foregroundStyle(active ? Ink.onAccent : Color.primary)
+                Image(systemName: "headphones").foregroundStyle(Color.primary)
             }
             .frame(width: 90, height: 22)
-            .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 5))
+            .background {
+                ZStack(alignment: .leading) {
+                    Color.primary.opacity(0.08)
+                    if active { PreviewProgressFill(preview: model.audio.preview) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+            }
             .accessibilityLabel("Pre-escucha de \(song.name)")
 
             Button { model.panel = .wave(song.id) } label: {
@@ -351,6 +357,24 @@ struct PreviewCell: View {
             .accessibilityLabel("Editar marcas de \(song.name)")
         }
         .tip("Pre-escucha: mantén pulsado para escuchar en la salida secundaria (el punto donde pulses define desde dónde). Onda: editar marcas de inicio y fin.")
+    }
+}
+
+/// Relleno azul del botón de pre-escucha: va desde el punto donde se pulsó hasta el que está sonando.
+/// Vista aparte porque la posición cambia 30 veces por segundo.
+private struct PreviewProgressFill: View {
+    let preview: PreviewPlayer
+
+    var body: some View {
+        GeometryReader { geo in
+            let total = max(preview.duration, 0.001)
+            let from = min(max(preview.startPosition / total, 0), 1)
+            let to = min(max(preview.position / total, from), 1)
+            Rectangle().fill(.tint)
+                .frame(width: max(2, (to - from) * geo.size.width))
+                .offset(x: from * geo.size.width)
+        }
+        .allowsHitTesting(false)
     }
 }
 

@@ -8,6 +8,9 @@ final class PreviewPlayer {
     private(set) var songID: Int64?
     private(set) var isPlaying = false
     private(set) var position: Double = 0
+    /// Duración del archivo y punto desde el que empezó a sonar (para dibujar el progreso).
+    private(set) var duration: Double = 0
+    private(set) var startPosition: Double = 0
     /// Identifica quién lanzó el preview (fila de biblioteca, cola, deck, editor).
     private(set) var source = ""
 
@@ -55,6 +58,8 @@ final class PreviewPlayer {
         self.songID = song.id
         self.source = source
         self.position = startSec
+        self.duration = duration
+        self.startPosition = Double(frame) / fmt.sampleRate
         isPlaying = true
         onActiveChanged?()
     }
