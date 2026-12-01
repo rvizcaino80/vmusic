@@ -118,6 +118,7 @@ struct LibraryPanel: View {
                     }
                     HStack(spacing: 8) {
                         queueButtons(songs)
+                        newSessionButton(songs)
                         editButtons(songs)
                         Spacer(minLength: 0)
                         selectButtons(songs)
@@ -127,6 +128,7 @@ struct LibraryPanel: View {
                 HStack(spacing: 8) {
                     searchField.frame(width: 300).padding(.trailing, 8)
                     queueButtons(songs)
+                    newSessionButton(songs)
                     editButtons(songs)
                     Spacer()
                     summaryText(songs)
@@ -171,6 +173,15 @@ struct LibraryPanel: View {
                 GroupDivider()
                 Button { add(songs, mode: .append) } label: { GroupLabel("Al final") }.disabled(none || busy)
             }
+        }
+    }
+
+    /// Con algo ya cargado en la mezcla: empezar de cero solo con las canciones seleccionadas.
+    @ViewBuilder private func newSessionButton(_ songs: [Song]) -> some View {
+        if !model.mixer.queue.isEmpty || model.audio.decks.contains(where: { $0.song != nil }) {
+            Button("Nueva sesión") { model.newSession(with: selected(songs)) }
+                .disabled(selection.isEmpty)
+                .helpTip("Vacía los decks y la cola y empieza una sesión nueva solo con las canciones seleccionadas, en este orden (pide confirmación)")
         }
     }
 
