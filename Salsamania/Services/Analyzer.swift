@@ -58,7 +58,8 @@ final class Analyzer {
                     do {
                         try model.db.saveAnalysis(id: song.id, bpm: result.bpm, key: result.key)
                         model.library.patch(song.id) {
-                            $0.bpm = result.bpm
+                            // Un tempo marcado a mano mientras se analizaba se queda.
+                            if !$0.bpmManual { $0.bpm = result.bpm }
                             $0.musicalKey = result.key
                         }
                         if let updated = model.library.song(song.id) { model.mixer.songUpdated(updated) }

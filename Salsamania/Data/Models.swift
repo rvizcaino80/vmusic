@@ -37,6 +37,8 @@ struct Song: Identifiable, Hashable {
     var musicalKey: String?
     /// La canción suena hasta su final y la siguiente entra justo después, sin mezclarse con ella.
     var noCrossfade = false
+    /// El tempo lo marcó el usuario a mano: los nuevos análisis no lo cambian.
+    var bpmManual = false
     var artists: [Artist] = []
     var tags: [Tag] = []
 

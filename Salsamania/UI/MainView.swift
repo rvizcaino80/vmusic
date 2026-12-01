@@ -58,8 +58,11 @@ struct MainView: View {
             .environment(\.isCompact, compact)
             .background { Ink.windowBackground.ignoresSafeArea() }
             // Con un diálogo abierto, lo de detrás se desenfoca un poco.
-            .blur(radius: model.dialog == nil && model.shareCard == nil ? 0 : 5)
+            .blur(radius: model.dialog == nil && model.shareCard == nil && model.tapTempoSongID == nil ? 0 : 5)
             .overlay {
+                if let id = model.tapTempoSongID, let song = model.library.song(id) {
+                    TapTempoOverlay(song: song, model: model).id(id).transition(.opacity)
+                }
                 if let card = model.shareCard {
                     ShareCardOverlay(card: card, model: model).id(card.id).transition(.opacity)
                 }
@@ -69,6 +72,7 @@ struct MainView: View {
             }
             .animation(.easeOut(duration: 0.16), value: model.dialog?.id)
             .animation(.easeOut(duration: 0.16), value: model.shareCard?.id)
+            .animation(.easeOut(duration: 0.16), value: model.tapTempoSongID)
             .animation(.easeOut(duration: 0.18), value: model.panel)
             .animation(.easeOut(duration: 0.2), value: model.toast)
             .animation(.easeInOut(duration: 1), value: theme.id)

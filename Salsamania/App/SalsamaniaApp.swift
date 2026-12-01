@@ -163,6 +163,18 @@ final class KeyboardMonitor {
             let window = event.window
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let editing = self.isEditingText(in: window)
+            // Con «Marcar tempo» abierto: Esc lo cierra, la barra espaciadora marca un golpe y el resto no actúa.
+            if model.tapTempoSongID != nil, model.dialog == nil {
+                if event.keyCode == 53 {
+                    model.tapTempoSongID = nil
+                    return nil
+                }
+                if event.keyCode == 49 {
+                    if !event.isARepeat { NotificationCenter.default.post(name: TapTempoOverlay.spaceTap, object: nil) }
+                    return nil
+                }
+                return event
+            }
             // Con la tarjeta de una canción a la vista: Esc la cierra y el resto de atajos no actúa.
             if model.shareCard != nil, model.dialog == nil {
                 if event.keyCode == 53 {

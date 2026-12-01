@@ -95,6 +95,7 @@ final class Database {
         if !columns.contains("bpm") { try db.execute("ALTER TABLE Songs ADD COLUMN bpm REAL") }
         if !columns.contains("musicalKey") { try db.execute("ALTER TABLE Songs ADD COLUMN musicalKey TEXT") }
         if !columns.contains("noCrossfade") { try db.execute("ALTER TABLE Songs ADD COLUMN noCrossfade INTEGER NOT NULL DEFAULT 0") }
+        if !columns.contains("bpmManual") { try db.execute("ALTER TABLE Songs ADD COLUMN bpmManual INTEGER NOT NULL DEFAULT 0") }
     }
 
     // MARK: - Carga
@@ -125,7 +126,7 @@ final class Database {
                 cantante: r.string("cantante")?.nilIfEmpty, compositor: r.string("compositor")?.nilIfEmpty,
                 note: r.string("note"), coverZoom: r.double("coverZoom") ?? 0,
                 bpm: r.double("bpm").flatMap { $0 > 0 ? $0 : nil }, musicalKey: r.string("musicalKey")?.nilIfEmpty,
-                noCrossfade: (r.int("noCrossfade") ?? 0) != 0,
+                noCrossfade: (r.int("noCrossfade") ?? 0) != 0, bpmManual: (r.int("bpmManual") ?? 0) != 0,
                 artists: artistsBySong[id] ?? [], tags: tagsBySong[id] ?? [])
         }
     }
@@ -297,7 +298,13 @@ final class Database {
     }
 
     func saveAnalysis(id: Int64, bpm: Double, key: String) throws {
-        try db.execute("UPDATE Songs SET bpm = ?, musicalKey = ? WHERE id = ?", [bpm, key, id])
+        // El tempo marcado a mano no se toca.
+        try db.execute("UPDATE Songs SET bpm = CASE WHEN bpmManual = 1 THEN bpm ELSE ? END, musicalKey = ? WHERE id = ?", [bpm, key, id])
+    }
+
+    /// Tempo marcado a mano: queda fijo frente a los análisis automáticos.
+    func saveManualBPM(id: Int64, bpm: Double) throws {
+        try db.execute("UPDATE Songs SET bpm = ?, bpmManual = 1 WHERE id = ?", [bpm, id])
     }
 
     /// Quita una canción de una playlist (todas sus apariciones).

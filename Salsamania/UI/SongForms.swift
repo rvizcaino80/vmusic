@@ -288,8 +288,12 @@ struct EditPanel: View {
                                 if song.bpm == nil && song.musicalKey == nil {
                                     Text("Sin analizar").foregroundStyle(.secondary)
                                 } else {
-                                    HelpIcon(text: "Tempo y tonalidad estimados por la app. El tempo puede salir al doble o a la mitad del real; la tonalidad lleva su código Camelot.")
+                                    HelpIcon(text: song.bpmManual
+                                             ? "El tempo lo marcaste a mano: los análisis automáticos no lo cambian. La tonalidad la estima la app y lleva su código Camelot."
+                                             : "Tempo y tonalidad estimados por la app. Si el tempo no cuadra con lo que oyes, márcalo a mano con «Marcar tempo». La tonalidad lleva su código Camelot.")
                                 }
+                                Button("Marcar tempo") { model.tapTempoSongID = song.id }
+                                    .helpTip("Marca el pulso a golpecitos (en la carcasa del Mac, con la barra espaciadora o con clics) y guarda ese tempo")
                             }
                         }
                         LabeledContent("Reproducciones") { Text("\(song.playCount)") }

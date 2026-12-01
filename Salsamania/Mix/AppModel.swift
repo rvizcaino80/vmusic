@@ -89,6 +89,8 @@ final class AppModel {
     var pendingShared: SharedSong?
     /// Tarjeta de canción que se está mostrando para copiarla (nil si no hay ninguna a la vista).
     var shareCard: ShareCard?
+    /// Canción cuyo tempo se está marcando a golpes (pantalla «Marcar tempo»); nil si no está abierta.
+    var tapTempoSongID: Int64?
     /// Canciones marcadas para eliminarse de la biblioteca en cuanto salgan de su deck
     /// (al terminar de sonar o al descargarse). No se guarda: al cerrar la app se olvida.
     private(set) var pendingDeletion: Set<Int64> = []
@@ -576,6 +578,21 @@ final class AppModel {
     private func refillQueue() {
         guard continuous.enabled, mixer.queue.isEmpty, mixer.isAnySounding, !Self.isTestRun else { return }
         mixer.add(pickForAmbience(), mode: .append, auto: true)
+    }
+
+    /// Guarda el tempo marcado a mano en «Marcar tempo». Queda fijo frente a los análisis automáticos.
+    func saveManualBPM(_ id: Int64, bpm: Double) {
+        do {
+            try db.saveManualBPM(id: id, bpm: bpm)
+            library.patch(id) {
+                $0.bpm = bpm
+                $0.bpmManual = true
+            }
+            if let updated = library.song(id) { mixer.songUpdated(updated) }
+            showToast("Tempo guardado: \(Int(bpm.rounded())) BPM")
+        } catch {
+            report(error)
+        }
     }
 
     /// Canciones por tanda de cada etiqueta en un ambiente.
