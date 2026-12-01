@@ -69,6 +69,27 @@ struct ModernDeckView: View {
             HStack(alignment: .center, spacing: 14) {
                 CDView(cover: deck.cover, zoom: deck.song?.coverZoom ?? 0, color: color, spinning: deck.status == .playing,
                        canEject: deck.canEject, eject: deck.eject)
+        // Cada canción es su propio contenido: la que termina sale hacia arriba y la siguiente entra
+        // desde abajo, de transparente a opaca.
+        ZStack {
+            DeckFadeOpacity(deck: deck) { content(sounding: sounding) }
+                .id(deck.song?.id)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                        removal: .move(edge: .top).combined(with: .opacity)))
+        }
+        .padding(DeckFill.inset)
+        .clipped()
+        .frame(maxWidth: .infinity)
+        // Mientras suena, el fondo de la tarjeta se va llenando con el color del deck al ritmo de la canción.
+        .background(DeckFill(deck: deck, color: color))
+        // El deck que suena se distingue por el borde de su color.
+        .background(ModernCard(line: sounding ? color : Ink.cardLine, lineWidth: sounding ? 1.5 : 1))
+        .animation(.easeInOut(duration: 0.3), value: deck.status)
+        .animation(.easeOut(duration: 0.45), value: deck.song?.id)
+        .onHover { hovering = $0 }
+    }
+
+    private func content(sounding: Bool) -> some View {
                     .frame(width: 76, height: 76)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
@@ -109,14 +130,6 @@ struct ModernDeckView: View {
             }
             .frame(height: 30)
         }
-        .padding(DeckFill.inset)
-        .frame(maxWidth: .infinity)
-        // Mientras suena, el fondo de la tarjeta se va llenando con el color del deck al ritmo de la canción.
-        .background(DeckFill(deck: deck, color: color))
-        // El deck que suena se distingue por el borde de su color.
-        .background(ModernCard(line: sounding ? color : Ink.cardLine, lineWidth: sounding ? 1.5 : 1))
-        .animation(.easeInOut(duration: 0.3), value: deck.status)
-        .onHover { hovering = $0 }
     }
 
     private func deleteButton(_ song: Song, marked: Bool) -> some View {
@@ -220,6 +233,17 @@ private struct DeckFill: View {
     let deck: Deck
     let color: Color
     /// Margen interior de la tarjeta del deck, que es donde empieza y termina la onda.
+/// Contenido del deck que se va volviendo transparente al ritmo del crossfade de salida (hasta un 35 %).
+/// Vista aparte: el avance cambia 30 veces por segundo y así no se redibuja el deck entero.
+private struct DeckFadeOpacity<Content: View>: View {
+    let deck: Deck
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content.opacity(1 - 0.65 * (deck.fadeProgress ?? 0))
+    }
+}
+
     static let inset: CGFloat = 16
 
     var body: some View {
