@@ -147,6 +147,12 @@ enum Paths {
     static let legacyAppSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("salsamania")
 
     static func binary(_ name: String) -> URL? {
+        // yt-dlp va en su versión ya descomprimida (una carpeta con el ejecutable y sus bibliotecas):
+        // arranca en décimas de segundo. La de un solo archivo se descomprimía en cada uso y tardaba unos 6 s.
+        if name == "yt-dlp", let url = Bundle.main.url(forResource: "yt-dlp_macos", withExtension: nil, subdirectory: "bin/yt-dlp-dist"),
+           fm.isExecutableFile(atPath: url.path) {
+            return url
+        }
         if let url = Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "bin"), fm.isExecutableFile(atPath: url.path) {
             return url
         }

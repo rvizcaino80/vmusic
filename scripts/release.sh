@@ -16,7 +16,7 @@ BRANCH="native"
 ROOT="${0:A:h:h}"
 cd "$ROOT"
 
-[[ -x Vendor/bin/yt-dlp ]] || { echo "Faltan los binarios en Vendor/bin (scripts/fetch-binaries.sh)"; exit 1; }
+[[ -x Vendor/bin/yt-dlp-dist/yt-dlp_macos && -x Vendor/bin/ffmpeg ]] || { echo "Faltan los binarios en Vendor/bin (scripts/fetch-binaries.sh)"; exit 1; }
 
 # El número de compilación es lo que compara Sparkle: siempre creciente.
 BUILD=$(date +%Y%m%d%H%M)
