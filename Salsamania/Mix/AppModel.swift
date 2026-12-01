@@ -185,7 +185,12 @@ final class AppModel {
             self?.scheduleRefill()
             self?.schedulePendingDeletions()
         }
-        library.onReload = { [weak self] in self?.scheduleTitleRefresh() }
+        library.onReload = { [weak self] in
+            guard let self else { return }
+            self.scheduleTitleRefresh()
+            // Lo que está en la cola y en los decks son copias: se ponen al día con cada recarga.
+            self.mixer.refreshSongs { self.library.song($0) }
+        }
         scheduleTitleRefresh()
         streamPreview.outputDeviceUID = { [settings] in settings.previewDeviceUID }
         streamPreview.onError = { [weak self] message in self?.showToast(message, error: true) }

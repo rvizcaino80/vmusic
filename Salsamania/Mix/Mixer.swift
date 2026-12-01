@@ -501,6 +501,30 @@ final class Mixer {
         audio.decks.forEach { $0.updateSong(song) }
     }
 
+    /// Pone al día las canciones de la cola y de los decks con lo que hay ahora en la biblioteca.
+    /// Hace falta cuando cambia algo que no es de una canción concreta: renombrar un artista o una
+    /// etiqueta afecta a todas las canciones que lo usan.
+    func refreshSongs(lookup: (Int64) -> Song?) {
+        var updated = queue
+        var changed = false
+        for index in updated.indices {
+            if let fresh = lookup(updated[index].song.id), fresh != updated[index].song {
+                updated[index].song = fresh
+                changed = true
+            }
+        }
+        // Una sola asignación: la cola se guarda y avisa una vez, no por cada canción.
+        if changed { queue = updated }
+        for deck in audio.decks {
+            guard let song = deck.song, let fresh = lookup(song.id) else { continue }
+            // Las marcas de un deck que suena no cambian a mitad de canción: no cuentan como diferencia.
+            var comparable = fresh
+            comparable.start = song.start
+            comparable.end = song.end
+            if comparable != song { deck.updateSong(fresh) }
+        }
+    }
+
     func songDeleted(_ id: Int64) {
         queue.removeAll { $0.song.id == id }
         undoSnapshot?.removeAll { $0.song.id == id }
