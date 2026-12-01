@@ -569,6 +569,9 @@ struct DownloadPanel: View {
                         AsyncImage(url: thumbnail) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
                             .frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
                     }
+                    if let videoID {
+                        ListenButton(videoID: videoID, title: title, model: model, labeled: true)
+                    }
                 }
                 Section {
                     FormField(label: "Título", text: $title)
@@ -654,6 +657,8 @@ struct DownloadPanel: View {
         videoID = id
         // Se pegó otro enlace: lo que traía la canción compartida ya no corresponde.
         clearShared()
+        // El audio se va pidiendo ya: así «Escuchar» responde antes cuando se pulse.
+        model.streamPreview.prepare(id)
         if (try? model.db.songExists(ytid: id)) == true { message = "Esa canción ya está en la biblioteca." }
         loadingInfo = true
         Task { @MainActor in
@@ -725,6 +730,7 @@ struct DownloadPanel: View {
         newTag = missing.first ?? ""
         sharedExtras = SongExtras(start: shared.start, end: shared.end, speed: shared.speed, noCrossfade: shared.noCrossfade)
         sharedVideo = shared.videoID
+        model.streamPreview.prepare(shared.videoID)
         var parts = ["Canción compartida. Revisa los datos y pulsa «Descargar»."]
         var extras: [String] = []
         if shared.start != nil || shared.end != nil { extras.append("marcas de inicio y fin") }

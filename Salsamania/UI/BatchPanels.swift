@@ -156,6 +156,7 @@ struct PlaylistDownloadPanel: View {
                             Button { row.selected.toggle() } label: { CheckMark(isOn: row.selected && !row.exists) }
                                 .buttonStyle(.plain).disabled(row.exists)
                                 .accessibilityLabel("Descargar \(row.title)")
+                            ListenButton(videoID: row.id, title: row.title, model: model)
                             InputField(placeholder: "Título", text: $row.title)
                             InputField(placeholder: "Artista (varios, separados por coma)", text: $row.artistText).frame(width: 300)
                             Group {

@@ -562,6 +562,36 @@ struct ShareCardOverlay: View {
     }
 }
 
+/// Botón para escuchar un vídeo sin descargarlo, por la salida secundaria. Otro clic lo detiene.
+struct ListenButton: View {
+    let videoID: String
+    let title: String
+    let model: AppModel
+    /// Con texto («Escuchar») además del icono.
+    var labeled = false
+
+    var body: some View {
+        let preview = model.streamPreview
+        let playing = preview.playingID == videoID
+        let loading = preview.loadingID == videoID
+        Button { preview.toggle(videoID) } label: {
+            HStack(spacing: 6) {
+                Group {
+                    if loading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: playing ? "stop.fill" : "play.fill")
+                    }
+                }
+                .frame(width: 16, height: 16)
+                if labeled { Text(loading ? "Preparando…" : playing ? "Detener" : "Escuchar") }
+            }
+        }
+        .tip(loading ? "Preparando el audio… (clic para cancelar)" : playing ? "Detener" : "Escuchar sin descargar. Suena por la salida secundaria.")
+        .accessibilityLabel(playing || loading ? "Detener la escucha" : "Escuchar \(title)")
+    }
+}
+
 /// Etiqueta pequeña para datos informativos (tempo, tonalidad…).
 struct InfoBadge: View {
     let text: String

@@ -12,8 +12,31 @@ final class StreamPreview {
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var generation = 0
+    /// Direcciones de audio ya obtenidas. Siguen sirviendo unas horas, así que volver a escuchar es inmediato.
+    @ObservationIgnored private var resolved: [String: (url: URL, at: Date)] = [:]
+    /// Consultas en marcha, para no lanzar dos veces la misma.
+    @ObservationIgnored private var pending: [String: Task<URL, Error>] = [:]
+    private static let validity: TimeInterval = 3 * 3600
     @ObservationIgnored var outputDeviceUID: () -> String = { "" }
     @ObservationIgnored var onError: ((String) -> Void)?
+
+    /// Dirección del audio de un vídeo: la recordada, la que ya se está pidiendo, o una consulta nueva.
+    @MainActor
+    private func address(of videoID: String) async throws -> URL {
+        if let hit = resolved[videoID], Date().timeIntervalSince(hit.at) < Self.validity { return hit.url }
+        if let running = pending[videoID] { return try await running.value }
+        let task = Task { try await Self.audioURL(videoID: videoID) }
+        pending[videoID] = task
+        defer { pending[videoID] = nil }
+        let url = try await task.value
+        resolved[videoID] = (url, Date())
+        return url
+    }
+
+    /// Pide por adelantado el audio de un vídeo, sin reproducirlo: cuando se pulse «Escuchar» ya estará listo.
+    func prepare(_ videoID: String) {
+        Task { @MainActor in _ = try? await self.address(of: videoID) }
+    }
 
     /// Empieza a sonar ese vídeo; si ya suena o se está preparando, lo detiene.
     func toggle(_ videoID: String) {
@@ -27,7 +50,7 @@ final class StreamPreview {
         let current = generation
         Task { @MainActor in
             do {
-                let url = try await Self.audioURL(videoID: videoID)
+                let url = try await self.address(of: videoID)
                 // Pudo pulsarse otra fila o cerrarse el panel mientras se preparaba.
                 guard current == generation else { return }
                 let player = AVPlayer(url: url)

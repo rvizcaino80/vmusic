@@ -153,7 +153,7 @@ struct ImportListPanel: View {
             // punto en todas las filas, tengan botones o no.
             HStack(spacing: 8) {
                 if let found {
-                    listenButton(found)
+                    ListenButton(videoID: found.id, title: found.title, model: model)
                     Button("Ver") {
                         if let url = URL(string: "https://music.youtube.com/watch?v=\(found.id)") { NSWorkspace.shared.open(url) }
                     }
@@ -170,25 +170,6 @@ struct ImportListPanel: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .opacity(isOwned(row) ? 0.55 : 1)
-    }
-
-    /// Escuchar lo encontrado sin descargarlo ni salir de la app. Otro clic lo detiene.
-    private func listenButton(_ found: ImportCandidate) -> some View {
-        let preview = model.streamPreview
-        let playing = preview.playingID == found.id
-        let loading = preview.loadingID == found.id
-        return Button { preview.toggle(found.id) } label: {
-            Group {
-                if loading {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: playing ? "stop.fill" : "play.fill")
-                }
-            }
-            .frame(width: 16, height: 16)
-        }
-        .tip(loading ? "Preparando el audio… (clic para cancelar)" : playing ? "Detener" : "Escuchar lo encontrado, sin descargarlo. Tarda unos segundos en empezar y suena por la salida secundaria.")
-        .accessibilityLabel(playing || loading ? "Detener la escucha" : "Escuchar \(found.title)")
     }
 
     @ViewBuilder private func status(_ row: Row) -> some View {
