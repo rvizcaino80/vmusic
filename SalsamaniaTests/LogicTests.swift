@@ -341,6 +341,22 @@ final class MixLogicTests: XCTestCase {
         XCTAssertThrowsError(try SharedSong.decode(Data(#"{"salsamania":99,"video":"abcdefghijk","titulo":"Del futuro"}"#.utf8)))
     }
 
+    func testSongCardPayloadRoundTrip() {
+        let original = SharedSong(videoID: "abcdefghijk", title: "Canción con tildes", artists: ["Uno", "Dos"], cantante: "Alguien",
+                                  tags: ["salsa"], start: 12.5, end: 200, speed: -3, noCrossfade: true, note: "No viaja en la tarjeta")
+        let text = original.cardPayload()
+        // Solo caracteres simples, y corto: el QR debe tener pocos módulos.
+        XCTAssertTrue(text.hasPrefix("salsamania:"))
+        XCTAssertTrue(text.allSatisfy(\.isASCII))
+        XCTAssertLessThan(text.count, 320)
+        var expected = original
+        expected.note = nil
+        XCTAssertEqual(SharedSong(cardPayload: text), expected)
+        // Un QR cualquiera no se toma por una tarjeta.
+        XCTAssertNil(SharedSong(cardPayload: "https://ejemplo.com"))
+        XCTAssertNil(SharedSong(cardPayload: "salsamania:no-es-base64"))
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.

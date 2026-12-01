@@ -522,6 +522,46 @@ struct DialogOverlay: View {
     }
 }
 
+/// Ventana con la tarjeta de una canción, para copiarla y pegarla en un chat. Esc o un clic fuera la cierran.
+struct ShareCardOverlay: View {
+    let card: ShareCard
+    let model: AppModel
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.5).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { model.shareCard = nil }
+            VStack(spacing: 16) {
+                Image(nsImage: card.image).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 440, height: 440)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .accessibilityLabel("Tarjeta de la canción \(card.title)")
+                Text("Cópiala y pégala en el chat. Quien la reciba la suelta en su Salsamanía, o la copia y la pega ahí.")
+                    .foregroundStyle(Ink.gray(0.4)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button("Cerrar") { model.shareCard = nil }
+                    Button("Copiar") { model.copyShareCard() }
+                        .buttonStyle(PanelButtonStyle(primary: true))
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(22)
+            .frame(width: 484)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.gray(1)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+            .font(.gl(.body))
+            .buttonStyle(PanelButtonStyle())
+            .tint(model.theme.primary)
+            .environment(\.colorScheme, Ink.panelScheme)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 /// Etiqueta pequeña para datos informativos (tempo, tonalidad…).
 struct InfoBadge: View {
     let text: String

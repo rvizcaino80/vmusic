@@ -85,6 +85,8 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Tarjeta de canción que se está mostrando para copiarla (nil si no hay ninguna a la vista).
+    var shareCard: ShareCard?
     /// Canciones marcadas para eliminarse de la biblioteca en cuanto salgan de su deck
     /// (al terminar de sonar o al descargarse). No se guarda: al cerrar la app se olvida.
     private(set) var pendingDeletion: Set<Int64> = []
@@ -784,6 +786,10 @@ final class AppModel {
         if let shared = urls.first(where: { $0.pathExtension.lowercased() == SharedSong.fileExtension }) {
             openSharedSong(shared)
             return true
+        }
+        // Una tarjeta de canción: una imagen con el QR de la ficha.
+        for url in urls where ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif"].contains(url.pathExtension.lowercased()) {
+            if let image = NSImage(contentsOf: url), openSharedImage(image) { return true }
         }
         let audio = urls.filter { ["mp3", "m4a", "wav", "aif", "aiff", "flac"].contains($0.pathExtension.lowercased()) }
         guard !audio.isEmpty else { return false }

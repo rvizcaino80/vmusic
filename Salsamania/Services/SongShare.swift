@@ -101,36 +101,18 @@ struct SharedSong: Equatable {
 }
 
 extension AppModel {
-    /// Abre el menú de compartir de macOS con la ficha de la canción.
-    func shareSong(_ song: Song) {
-        guard let shared = SharedSong(song: song) else {
-            showToast("Esta canción no vino de YouTube, así que no se puede compartir como ficha", error: true)
-            return
-        }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("salsamania-compartir", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(shared.fileName)
+    /// Abre el archivo de una canción compartida.
+    func openSharedSong(_ url: URL) {
         do {
-            try shared.encoded().write(to: url, options: .atomic)
+            openShared(try SharedSong.decode(Data(contentsOf: url)))
         } catch {
             report(error)
-            return
         }
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView else { return }
-        // El menú sale donde está el cursor, que es donde se hizo el clic.
-        let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        NSSharingServicePicker(items: [url]).show(relativeTo: NSRect(x: point.x, y: point.y, width: 1, height: 1), of: view, preferredEdge: .minY)
     }
 
-    /// Abre una canción compartida: comprueba si ya está, muestra lo que trae y, tras confirmar, la descarga.
-    func openSharedSong(_ url: URL) {
-        let shared: SharedSong
-        do {
-            shared = try SharedSong.decode(Data(contentsOf: url))
-        } catch {
-            report(error)
-            return
-        }
+    /// Recibe una canción compartida (de un archivo o de una tarjeta): comprueba si ya está,
+    /// muestra lo que trae y, tras confirmar, la descarga.
+    func openShared(_ shared: SharedSong) {
         // Ya está en la biblioteca: por el mismo vídeo, o por título y artista.
         let item = ImportList.Item(artists: shared.artists, title: shared.title, link: nil)
         if (try? db.songExists(ytid: shared.videoID)) == true || ListImport.findInLibrary(item, songs: library.songs) != nil {

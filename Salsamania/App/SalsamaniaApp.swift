@@ -160,6 +160,14 @@ final class KeyboardMonitor {
             let window = event.window
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let editing = self.isEditingText(in: window)
+            // Con la tarjeta de una canción a la vista: Esc la cierra y el resto de atajos no actúa.
+            if model.shareCard != nil, model.dialog == nil {
+                if event.keyCode == 53 {
+                    model.shareCard = nil
+                    return nil
+                }
+                return event
+            }
             // Con un diálogo abierto: Esc lo cierra y el resto de atajos no actúa.
             if model.dialog != nil {
                 if event.keyCode == 53 {
@@ -181,6 +189,10 @@ final class KeyboardMonitor {
                 return nil
             }
             guard !editing else { return event }
+            // ⌘V: si lo copiado es una tarjeta de canción (o su archivo), se abre. Si no, la tecla sigue su curso.
+            if event.keyCode == 9, flags.contains(.command), flags.isDisjoint(with: [.control, .option, .shift]), model.pasteSharedSong() {
+                return nil
+            }
             // ⌘A en la biblioteca: seleccionar todas las canciones de la lista.
             if model.panel == .library, event.keyCode == 0, flags.contains(.command), flags.isDisjoint(with: [.control, .option, .shift]) {
                 NotificationCenter.default.post(name: LibraryPanel.selectAll, object: nil)
