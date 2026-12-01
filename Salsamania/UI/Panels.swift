@@ -253,6 +253,10 @@ struct SettingsPanel: View {
                     }
                     Toggle("Igualar el tempo durante la mezcla", isOn: $settings.matchTempo)
                         .helpTip("La canción que entra se acerca al tempo de la que sale (hasta un 8 %) y vuelve al suyo en 10 segundos")
+                    if settings.matchTempo {
+                        Toggle("Mostrar el ajuste de tempo en cada deck", isOn: $settings.showMixAdjustment)
+                            .helpTip("Junto a la velocidad del deck aparece «Mix −2» o «Mix +3»: los puntos de velocidad que el tempo igualado aplica, o va a aplicar, a esa canción al mezclarla")
+                    }
                 }
                 Section("Salidas de audio") {
                     LabeledContent("Salida principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }

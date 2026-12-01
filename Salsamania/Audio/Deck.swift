@@ -37,6 +37,12 @@ final class Deck {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let player = AVAudioPlayerNode()
     @ObservationIgnored private let timePitch = AVAudioUnitTimePitch()
+    /// Mezclador de entrada del deck: convierte el formato de cada archivo (44,1 o 48 kHz, mono o estéreo)
+    /// al formato fijo del resto de la cadena. Así, al cargar una canción de otro formato solo se
+    /// reconecta el reproductor a este mezclador, y no el tramo que llega a la salida.
+    @ObservationIgnored private let inputMixer = AVAudioMixerNode()
+    /// Formato fijo desde el mezclador de entrada hasta la salida.
+    @ObservationIgnored private let chainFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     @ObservationIgnored private var file: AVAudioFile?
     @ObservationIgnored private var connectedFormat: AVAudioFormat?
     @ObservationIgnored private var segmentStart: AVAudioFramePosition = 0
@@ -62,7 +68,11 @@ final class Deck {
         self.engine = engine
         self.settings = settings
         engine.attach(player)
+        engine.attach(inputMixer)
         engine.attach(timePitch)
+        // Esta parte de la cadena se conecta una sola vez, antes de que el motor arranque, y no se vuelve a tocar.
+        engine.connect(inputMixer, to: timePitch, format: chainFormat)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: chainFormat)
     }
 
     // MARK: - Marcas
@@ -142,10 +152,10 @@ final class Deck {
         self.file = file
         let format = file.processingFormat
         if connectedFormat != format {
+            // Solo cambia la entrada del deck. Antes se desconectaba también el tramo hasta la salida con el
+            // motor en marcha, y eso metía un ruido en lo que estuviera sonando por el otro deck.
             engine.disconnectNodeOutput(player)
-            engine.disconnectNodeOutput(timePitch)
-            engine.connect(player, to: timePitch, format: format)
-            engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+            engine.connect(player, to: inputMixer, format: format)
             connectedFormat = format
         }
         duration = Double(file.length) / format.sampleRate
@@ -174,6 +184,8 @@ final class Deck {
     private func unload(notify: Bool) {
         loadToken += 1
         player.stop()
+        // Se vacía lo que el cambio de velocidad tuviera retenido, para que no asome después un resto de esta canción.
+        timePitch.reset()
         file = nil
         song = nil
         peaks = []

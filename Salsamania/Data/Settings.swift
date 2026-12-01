@@ -40,6 +40,8 @@ final class AppSettings {
     var autoUpdateCovers: Bool { didSet { defaults.set(autoUpdateCovers, forKey: "autoUpdateCovers"); onChange?() } }
     /// Durante el crossfade, la canción que entra se acerca al tempo de la que sale.
     var matchTempo: Bool { didSet { defaults.set(matchTempo, forKey: "matchTempo"); onChange?() } }
+    /// Mostrar en cada deck el ajuste de velocidad del tempo igualado («Mix −2»).
+    var showMixAdjustment: Bool { didSet { defaults.set(showMixAdjustment, forKey: "showMixAdjustment") } }
 
     /// Se llama tras cada cambio, para aplicarlo al momento.
     @ObservationIgnored var onChange: (() -> Void)?
@@ -60,6 +62,7 @@ final class AppSettings {
         showAdvanced = defaults.bool(forKey: "showAdvanced")
         autoUpdateCovers = defaults.bool(forKey: "autoUpdateCovers")
         matchTempo = defaults.object(forKey: "matchTempo") as? Bool ?? true
+        showMixAdjustment = defaults.object(forKey: "showMixAdjustment") as? Bool ?? true
         AppSettings.current = self
     }
 

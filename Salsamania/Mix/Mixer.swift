@@ -202,6 +202,20 @@ final class Mixer {
         return abs(best - 1) <= limit ? best : 1
     }
 
+    /// Factor de velocidad que el tempo igualado aplica a este deck, o el que le va a aplicar cuando entre.
+    /// - Si el deck ya está igualado (durante la mezcla y mientras vuelve a su velocidad), es el factor real.
+    /// - Si está en espera y hay otra canción sonando, es el previsto para esa mezcla: cambia si se
+    ///   mueve la velocidad de cualquiera de los dos.
+    /// Devuelve nil si el tempo igualado está apagado o falta el tempo de alguna de las dos canciones.
+    func mixAdjustment(for deck: Deck) -> Double? {
+        guard shouldMatchTempo?() == true else { return nil }
+        if deck.isTempoSynced { return deck.syncFactor }
+        guard !deck.status.isSounding, let incoming = deck.song?.bpm,
+              let playing = audio.decks.first(where: { $0 !== deck && $0.status == .playing }),
+              playing.song?.noCrossfade != true, let outgoing = playing.song?.bpm else { return nil }
+        return Mixer.tempoSyncFactor(outgoing: outgoing * playing.rate, incoming: incoming * deck.naturalRate)
+    }
+
     private func applyTempoSync(from outgoing: Deck, to incoming: Deck) {
         // Sin crossfade no hay tramo compartido: igualar el tempo no aporta nada.
         guard shouldMatchTempo?() == true, outgoing.song?.noCrossfade != true, let a = outgoing.song?.bpm, let b = incoming.song?.bpm else {

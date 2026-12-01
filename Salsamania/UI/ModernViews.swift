@@ -97,6 +97,7 @@ struct ModernDeckView: View {
                             .font(.gl(.callout).weight(.medium)).foregroundStyle(Ink.fg.opacity(0.6))
                             .tip("Velocidad base")
                     }
+                    if model.settings.showMixAdjustment { MixBadge(deck: deck, mixer: model.mixer, color: color) }
                 }
                 Spacer(minLength: 0)
                 // Con Opción pulsada y el cursor sobre el deck aparece «Eliminar». Una vez marcada,
@@ -185,6 +186,30 @@ struct ModernDeckView: View {
         .background(DarkButtonBackground(shape: Capsule()))
         .tip("Mantén pulsado para escuchar en la salida secundaria")
         .accessibilityLabel("Pre-escucha del deck \(deck.name)")
+    }
+}
+
+/// Ajuste de velocidad del tempo igualado para este deck, en puntos y con el color del deck («Mix −2»).
+/// Sale en cuanto se puede calcular: con el deck en espera es el previsto para la próxima mezcla; durante
+/// la mezcla es el real, y baja a cero mientras la canción vuelve a su velocidad.
+/// Vista aparte: en ese regreso cambia muchas veces por segundo.
+private struct MixBadge: View {
+    let deck: Deck
+    let mixer: Mixer
+    let color: Color
+
+    var body: some View {
+        if let factor = mixer.mixAdjustment(for: deck) {
+            let points = Int(((factor - 1) * 100).rounded())
+            if points != 0 {
+                Text("Mix \(points > 0 ? "+" : "−")\(abs(points))")
+                    .font(.gl(.callout).weight(.semibold)).monospacedDigit().foregroundStyle(color)
+                    .tip(deck.isTempoSynced
+                         ? "Tempo igualado: la mezcla está cambiando la velocidad de esta canción y vuelve poco a poco a la suya"
+                         : "Tempo igualado: al mezclar, esta canción entrará con este cambio de velocidad para acercarse a la que suena")
+                    .accessibilityLabel("Ajuste de tempo de la mezcla: \(points > 0 ? "más" : "menos") \(abs(points))")
+            }
+        }
     }
 }
 
