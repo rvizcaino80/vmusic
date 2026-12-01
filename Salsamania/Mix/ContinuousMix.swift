@@ -76,6 +76,10 @@ struct Ambience: Identifiable, Codable, Equatable {
     /// Las etiquetas sin peso propio entran con 1 (0 si están excluidas en Ajustes). Si es falso, entran con 0:
     /// así una etiqueta nueva no se cuela en un ambiente pensado para un solo género.
     var includesNewTags = false
+    /// «Solo estas etiquetas»: una canción solo entra si todas sus etiquetas suenan en el ambiente. Así «salsa»
+    /// no trae las que también son «salsa romántica» si esa está en 0. Opcional para leer los ambientes guardados.
+    var onlyItsTags: Bool?
+    var exclusive: Bool { onlyItsTags ?? false }
 
     static let maxWeight = 10
 
@@ -148,6 +152,10 @@ final class ContinuousPlay {
     private func change(_ id: String, _ edit: (inout Ambience) -> Void) {
         guard let index = ambiences.firstIndex(where: { $0.id == id }) else { return }
         edit(&ambiences[index])
+    }
+
+    func setExclusive(_ value: Bool, in id: String) {
+        change(id) { $0.onlyItsTags = value }
     }
 
     func setWeight(_ value: Int, for tagID: Int64, in id: String) {

@@ -585,12 +585,21 @@ final class AppModel {
         return result
     }
 
+    /// Si una canción puede sonar en un ambiente «solo estas etiquetas»: todas sus etiquetas tienen canciones
+    /// por tanda (la automática de «agregado reciente» no cuenta). En los demás ambientes vale cualquiera.
+    func fits(_ song: Song, exclusive: Bool, weights: [Int64: Int]) -> Bool {
+        guard exclusive else { return true }
+        return song.tags.allSatisfy { tag in weights[tag.id].map { $0 > 0 } ?? true }
+    }
+
     /// Elige la siguiente tanda del ambiente activo, sin lo que está en los decks o en la cola.
     private func pickForAmbience() -> [Song] {
         let ambience = continuous.active
         let weights = weights(of: ambience)
         let inUse = Set(audio.decks.compactMap { $0.song?.id }).union(mixer.queue.map(\.song.id))
-        let eligible = library.songs.filter { !inUse.contains($0.id) && !library.missingFiles.contains($0.id) }
+        let eligible = library.songs.filter {
+            !inUse.contains($0.id) && !library.missingFiles.contains($0.id) && fits($0, exclusive: ambience.exclusive, weights: weights)
+        }
 
         // La primera tanda sigue con la etiqueta de lo que suena, si esa etiqueta tiene peso.
         let current = mixer.soundingDeck?.song
@@ -623,6 +632,7 @@ final class AppModel {
         let weights = weights(of: ambience)
         let hasSongs = library.songs.contains { song in
             !library.missingFiles.contains(song.id) && song.tags.contains { (weights[$0.id] ?? 0) > 0 }
+                && fits(song, exclusive: ambience.exclusive, weights: weights)
         }
         guard hasSongs else {
             showToast("El ambiente «\(ambience.name)» no tiene canciones disponibles", error: true)

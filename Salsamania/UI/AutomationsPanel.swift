@@ -70,6 +70,13 @@ private struct ContinuousView: View {
                          : "Cuántas canciones seguidas le tocan a cada género en el ambiente «\(ambience.name)». En cada vuelta suena una tanda de cada uno, en orden barajado, y vuelve a empezar. Con 0 no suena. En este ambiente las etiquetas nuevas entran con 0.")
                 Spacer()
             }
+            HStack(spacing: 6) {
+                Toggle("Modo exclusivo", isOn: Binding(get: { ambience.exclusive },
+                                                                          set: { continuous.setExclusive($0, in: ambience.id) }))
+                    .toggleStyle(CheckToggleStyle())
+                HelpIcon(text: "Modo exclusivo: una canción solo entra si todas sus etiquetas suenan en este ambiente. Por ejemplo, si «salsa» tiene canciones por tanda y «salsa romántica» está en 0, no sonarán las que tengan las dos. Sin él, basta con que tenga una de las etiquetas del ambiente.")
+                Spacer()
+            }
             if tags.isEmpty {
                 Text("Todavía no hay etiquetas.").foregroundStyle(.secondary)
             } else if total == 0 {
