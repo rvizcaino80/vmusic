@@ -73,6 +73,7 @@ struct SalsamaniaApp: App {
             model = created
             delegate.model = created
             KeyboardMonitor.shared.install(model: created)
+            delegate.notch = NotchHUDController(model: created)
             Updater.shared.start()
         } catch {
             startupError = error.localizedDescription
@@ -91,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     private var pendingFiles: [URL] = []
+    /// «Ahora suena» junto al notch.
+    var notch: NotchHUDController?
 
     /// Doble clic en una canción compartida (.salsamania), o «Abrir con» desde Finder o Mensajes.
     func application(_ application: NSApplication, open urls: [URL]) {

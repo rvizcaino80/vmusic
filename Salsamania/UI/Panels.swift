@@ -257,6 +257,8 @@ struct SettingsPanel: View {
                         Toggle("Mostrar el ajuste de tempo en cada deck", isOn: $settings.showMixAdjustment)
                             .helpTip("Junto a la velocidad del deck aparece «Mix −2» o «Mix +3»: los puntos de velocidad que el tempo igualado aplica, o va a aplicar, a esa canción al mezclarla")
                     }
+                    Toggle("Mini reproductor en el notch", isOn: $settings.showNotch)
+                        .helpTip("En pantallas con notch: al pasar el ratón por el notch se despliega con la canción que suena, la siguiente y los controles")
                 }
                 Section("Salidas de audio") {
                     LabeledContent("Salida principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }

@@ -42,6 +42,8 @@ final class AppSettings {
     var matchTempo: Bool { didSet { defaults.set(matchTempo, forKey: "matchTempo"); onChange?() } }
     /// Mostrar en cada deck el ajuste de velocidad del tempo igualado («Mix −2»).
     var showMixAdjustment: Bool { didSet { defaults.set(showMixAdjustment, forKey: "showMixAdjustment") } }
+    /// Mini reproductor que se despliega al pasar el ratón por el notch.
+    var showNotch: Bool { didSet { defaults.set(showNotch, forKey: "showNotch") } }
 
     /// Se llama tras cada cambio, para aplicarlo al momento.
     @ObservationIgnored var onChange: (() -> Void)?
@@ -63,6 +65,7 @@ final class AppSettings {
         autoUpdateCovers = defaults.bool(forKey: "autoUpdateCovers")
         matchTempo = defaults.object(forKey: "matchTempo") as? Bool ?? true
         showMixAdjustment = defaults.object(forKey: "showMixAdjustment") as? Bool ?? true
+        showNotch = defaults.object(forKey: "showNotch") as? Bool ?? true
         AppSettings.current = self
     }
 
