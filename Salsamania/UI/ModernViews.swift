@@ -8,6 +8,7 @@ import SwiftUI
 struct ModernLayout: View {
     let theme: ColorScheme11
     @Environment(AppModel.self) private var model
+    @Environment(\.isCompact) private var compact
 
     var body: some View {
         HStack(spacing: 0) {
@@ -20,9 +21,11 @@ struct ModernLayout: View {
                 ModernMixBar(theme: theme)
                 GeometryReader { geo in
                     HStack(spacing: 12) {
-                        // El panel ocupa una cuarta parte del ancho, sin bajar de su mínimo.
-                        ModernSidePanel(theme: theme)
-                            .frame(width: max(ModernSidePanel.minWidth, (geo.size.width * 0.25).rounded()))
+                        // El panel ocupa una cuarta parte del ancho, sin bajar de su mínimo. En modo compacto no se muestra.
+                        if !compact {
+                            ModernSidePanel(theme: theme)
+                                .frame(width: max(ModernSidePanel.minWidth, (geo.size.width * 0.25).rounded()))
+                        }
                         QueueView()
                             .padding(14)
                             .background(ModernCard(line: Ink.cardLine))
@@ -50,6 +53,7 @@ struct ModernDeckView: View {
     let deck: Deck
     let color: Color
     @Environment(AppModel.self) private var model
+    @Environment(\.isCompact) private var compact
     @State private var hovering = false
 
     private var statusText: String {
@@ -65,10 +69,6 @@ struct ModernDeckView: View {
 
     var body: some View {
         let sounding = deck.status.isSounding
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
-                CDView(cover: deck.cover, zoom: deck.song?.coverZoom ?? 0, color: color, spinning: deck.status == .playing,
-                       canEject: deck.canEject, eject: deck.eject)
         // Cada canción es su propio contenido: la que termina sale hacia arriba y la siguiente entra
         // desde abajo, de transparente a opaca.
         ZStack {
@@ -90,6 +90,10 @@ struct ModernDeckView: View {
     }
 
     private func content(sounding: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
+                CDView(cover: deck.cover, zoom: deck.song?.coverZoom ?? 0, color: color, spinning: deck.status == .playing,
+                       canEject: deck.canEject, eject: deck.eject)
                     .frame(width: 76, height: 76)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
@@ -113,12 +117,12 @@ struct ModernDeckView: View {
                 if deck.song != nil {
                     if !deck.status.isSounding { previewButton }
                     DeckSpeedControl(deck: deck, color: color, baseSpeed: model.settings.baseSpeed)
-                    if model.settings.baseSpeed != 0 {
+                    if model.settings.baseSpeed != 0 && !compact {
                         Text("Base \(model.settings.baseSpeed > 0 ? "+" : "")\(model.settings.baseSpeed)")
                             .font(.gl(.callout).weight(.medium)).foregroundStyle(Ink.fg.opacity(0.6))
                             .tip("Velocidad base")
                     }
-                    if model.settings.showMixAdjustment { MixBadge(deck: deck, mixer: model.mixer, color: color) }
+                    if model.settings.showMixAdjustment && !compact { MixBadge(deck: deck, mixer: model.mixer, color: color) }
                 }
                 Spacer(minLength: 0)
                 // Con Opción pulsada y el cursor sobre el deck aparece «Eliminar». Una vez marcada,
@@ -229,10 +233,6 @@ private struct MixBadge: View {
 /// Fondo de avance del deck que suena: se llena de izquierda a derecha, muy tenue.
 /// Su borde coincide con el cursor de la onda: usa la misma escala (la canción entera) y el mismo
 /// margen que la onda tiene dentro de la tarjeta. Vista aparte: cambia con cada avance de la reproducción.
-private struct DeckFill: View {
-    let deck: Deck
-    let color: Color
-    /// Margen interior de la tarjeta del deck, que es donde empieza y termina la onda.
 /// Contenido del deck que se va volviendo transparente al ritmo del crossfade de salida (hasta un 35 %).
 /// Vista aparte: el avance cambia 30 veces por segundo y así no se redibuja el deck entero.
 private struct DeckFadeOpacity<Content: View>: View {
@@ -244,6 +244,10 @@ private struct DeckFadeOpacity<Content: View>: View {
     }
 }
 
+private struct DeckFill: View {
+    let deck: Deck
+    let color: Color
+    /// Margen interior de la tarjeta del deck, que es donde empieza y termina la onda.
     static let inset: CGFloat = 16
 
     var body: some View {
@@ -278,6 +282,8 @@ private struct ModernDeckTime: View {
 struct ModernMixBar: View {
     let theme: ColorScheme11
     @Environment(AppModel.self) private var model
+    /// Ventana en modo compacto: sin los ajustes rápidos de Mezcla y Velocidad base.
+    @Environment(\.isCompact) private var windowCompact
 
     var body: some View {
         // Si la ventana es estrecha, «Mezclar ahora» y «Nueva sesión» se quedan solo con su icono.
@@ -317,6 +323,7 @@ struct ModernMixBar: View {
                             Text("Saltar ahora").opacity(skip ? 1 : 0)
                         }
                         .font(.gl(.body).weight(.medium))
+                        .lineLimit(1).fixedSize()
                     }
                 }
                 .foregroundStyle(Ink.fg)
@@ -336,7 +343,7 @@ struct ModernMixBar: View {
                 Button { model.newSession() } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
-                        if !compact { Text("Nueva sesión").font(.gl(.body).weight(.medium)) }
+                        if !compact { Text("Nueva sesión").font(.gl(.body).weight(.medium)).lineLimit(1).fixedSize() }
                     }
                     .foregroundStyle(Ink.fg)
                     .padding(.leading, 16).padding(.trailing, 13).frame(height: 40)
@@ -366,7 +373,7 @@ struct ModernMixBar: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "wand.and.stars").font(.system(size: 13, weight: .semibold))
-                        if !compact { Text("Autosesión").font(.gl(.body).weight(.medium)) }
+                        if !compact { Text("Autosesión").font(.gl(.body).weight(.medium)).lineLimit(1).fixedSize() }
                     }
                     .foregroundStyle(Ink.fg)
                     .padding(.leading, 13).padding(.trailing, 16).frame(height: 40)
@@ -382,6 +389,7 @@ struct ModernMixBar: View {
 
             // Ajustes rápidos: lo que más se toca durante una fiesta, sin abrir Ajustes.
             let settings = model.settings
+            if !windowCompact {
             QuickStepper(title: "Mezcla", value: "\(Int(settings.crossfaderTime.rounded())) s", range: 0...10,
                          current: Int(settings.crossfaderTime.rounded()), help: "Duración del crossfade entre canciones") {
                 settings.crossfaderTime = Double($0)
@@ -389,6 +397,7 @@ struct ModernMixBar: View {
             QuickStepper(title: "Velocidad base", value: "\(settings.baseSpeed > 0 ? "+" : "")\(settings.baseSpeed)", range: -20...20,
                          current: settings.baseSpeed, help: "Velocidad que se suma a la de cada canción") {
                 settings.baseSpeed = $0
+            }
             }
             Toggle("Igualar tempo", isOn: Binding(get: { settings.matchTempo }, set: { settings.matchTempo = $0 }))
                 .toggleStyle(CheckToggleStyle())

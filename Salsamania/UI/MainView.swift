@@ -1,11 +1,25 @@
 import SwiftUI
 
+/// Modo compacto: la ventana es estrecha (por ejemplo, media pantalla). Se oculta el panel de info,
+/// los paneles ocupan todo el ancho y la biblioteca pone sus filtros arriba.
+private struct CompactKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var isCompact: Bool {
+        get { self[CompactKey.self] }
+        set { self[CompactKey.self] = newValue }
+    }
+}
+
 struct MainView: View {
+    /// Por debajo de este ancho la ventana pasa a modo compacto.
+    static let compactWidth: CGFloat = 1200
+
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let theme = model.theme
         GeometryReader { geo in
+            let compact = geo.size.width < Self.compactWidth
             ZStack(alignment: .trailing) {
                 ModernLayout(theme: theme)
                 .environment(\.colorScheme, Ink.windowScheme)
@@ -20,7 +34,8 @@ struct MainView: View {
                         .onTapGesture { model.panel = nil }
                     // El panel sale por la izquierda, junto a la barra lateral.
                     PanelContainer(panel: panel)
-                        .frame(width: (geo.size.width - Sidebar.width) * (panel.isWide ? 11.0 / 12.0 : 0.42))
+                        // En modo compacto el panel ocupa el 90 %: queda a la vista un trozo del fondo para cerrarlo con un clic.
+                        .frame(width: (geo.size.width - Sidebar.width) * (compact ? 0.9 : panel.isWide ? 11.0 / 12.0 : 0.42))
                         .padding(.leading, Sidebar.width)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -40,6 +55,7 @@ struct MainView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
+            .environment(\.isCompact, compact)
             .background { Ink.windowBackground.ignoresSafeArea() }
             // Con un diálogo abierto, lo de detrás se desenfoca un poco.
             .blur(radius: model.dialog == nil && model.shareCard == nil ? 0 : 5)

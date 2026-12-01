@@ -5,6 +5,7 @@ struct LibraryPanel: View {
     static let selectAll = Notification.Name("salsamania.library.selectAll")
 
     @Environment(AppModel.self) private var model
+    @Environment(\.isCompact) private var compact
     @State private var selection: Set<Song.ID> = []
     /// Última fila pulsada: origen del tramo al hacer ⇧ clic.
     @State private var anchor: Int64?
@@ -18,31 +19,50 @@ struct LibraryPanel: View {
         let missing = library.missingFiles
         VStack(alignment: .leading, spacing: 14) {
             actions(songs)
-            HStack(alignment: .top, spacing: 0) {
-                // Filtros en una columna lateral, sin recuadros.
-                VStack(alignment: .leading, spacing: 18) {
-                    FilterList(title: "Artistas", noun: "este artista", items: library.artists.map { ($0.id, $0.name) },
-                               deselected: Bindable(library).deselectedArtists, rejected: library.rejectedArtists, onReject: { library.toggleRejected(artist: $0) },
-                               mode: Bindable(library).artistMode, filter: $artistFilter,
-                               onAll: { _ in library.selectAllArtists() }, onNone: library.selectNoArtists, onSolo: library.selectOnlyArtist, model: model)
-                    FilterList(title: "Etiquetas", noun: "esta etiqueta", items: library.tags.map { ($0.id, $0.name) },
-                               deselected: Bindable(library).deselectedTags, rejected: library.rejectedTags, onReject: { library.toggleRejected(tag: $0) },
-                               mode: Bindable(library).tagMode, filter: $tagFilter,
-                               onAll: { library.selectAllTags(includeExcluded: $0) }, onNone: library.selectNoTags, onSolo: library.selectOnlyTag, model: model)
+            if compact {
+                // Ventana estrecha: artistas y etiquetas lado a lado encima de la tabla.
+                HStack(alignment: .top, spacing: 16) {
+                    artistFilterList
+                    tagFilterList
                 }
-                .frame(width: 300)
-                .padding(.trailing, 16)
-
+                .frame(height: 210)
                 Divider()
-
                 table(songs, missing: missing)
-                    .padding(.leading, 8)
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    // Filtros en una columna lateral, sin recuadros.
+                    VStack(alignment: .leading, spacing: 18) {
+                        artistFilterList
+                        tagFilterList
+                    }
+                    .frame(width: 300)
+                    .padding(.trailing, 16)
+
+                    Divider()
+
+                    table(songs, missing: missing)
+                        .padding(.leading, 8)
+                }
             }
         }
         .padding(20)
         .onAppear { model.reloadPlaylists() }
         .onReceive(NotificationCenter.default.publisher(for: LibraryPanel.selectAll)) { _ in selection = Set(songs.map(\.id)) }
         .onChange(of: songs.count) { _, _ in selection.formIntersection(songs.map(\.id)) }
+    }
+
+    private var artistFilterList: some View {
+        FilterList(title: "Artistas", noun: "este artista", items: library.artists.map { ($0.id, $0.name) },
+                   deselected: Bindable(library).deselectedArtists, rejected: library.rejectedArtists, onReject: { library.toggleRejected(artist: $0) },
+                   mode: Bindable(library).artistMode, filter: $artistFilter,
+                   onAll: { _ in library.selectAllArtists() }, onNone: library.selectNoArtists, onSolo: library.selectOnlyArtist, model: model)
+    }
+
+    private var tagFilterList: some View {
+        FilterList(title: "Etiquetas", noun: "esta etiqueta", items: library.tags.map { ($0.id, $0.name) },
+                   deselected: Bindable(library).deselectedTags, rejected: library.rejectedTags, onReject: { library.toggleRejected(tag: $0) },
+                   mode: Bindable(library).tagMode, filter: $tagFilter,
+                   onAll: { library.selectAllTags(includeExcluded: $0) }, onNone: library.selectNoTags, onSolo: library.selectOnlyTag, model: model)
     }
 
     // MARK: - Acciones
@@ -74,61 +94,97 @@ struct LibraryPanel: View {
     }
 
     private func actions(_ songs: [Song]) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Buscar por título o artista", text: Bindable(library).search).textFieldStyle(.plain)
-                if !library.search.isEmpty {
-                    Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                        .buttonStyle(.plain).accessibilityLabel("Borrar búsqueda")
+        Group {
+            if compact {
+                // Ventana estrecha: la barra se reparte en dos filas.
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        searchField.frame(maxWidth: .infinity)
+                        summaryText(songs)
+                    }
+                    HStack(spacing: 8) {
+                        queueButtons(songs)
+                        editButtons(songs)
+                        Spacer(minLength: 0)
+                        selectButtons(songs)
+                    }
                 }
-            }
-            .padding(.horizontal, 10)
-            .frame(width: 300)
-            .modifier(InputBox())
-            .padding(.trailing, 8)
-            let none = selection.isEmpty
-            let busy = model.mixer.isCrossfading
-            ButtonGroup {
-                if model.mixer.queue.isEmpty {
-                    Button { add(songs, mode: .prepend) } label: { GroupLabel("Agregar") }.disabled(none || busy)
-                    GroupDivider()
-                    Button {
-                        // Sin selección, entran todas las canciones filtradas.
-                        let chosen = none ? songs : selected(songs)
-                        model.mixer.add(chosen, mode: .random)
-                        selection = []
-                        model.panel = nil
-                    } label: { GroupLabel("Aleatorio") }
-                    .disabled(busy || (none ? songs.count : selection.count) < 2)
-                    .tip("Baraja y pone primero las menos reproducidas")
-                } else {
-                    Button { add(songs, mode: .prepend) } label: { GroupLabel("Al comienzo") }.disabled(none || busy)
-                    GroupDivider()
-                    Button { add(songs, mode: .append) } label: { GroupLabel("Al final") }.disabled(none || busy)
-                }
-            }
-            if selection.count > 1 {
-                Button("Editar \(selection.count)") { model.panel = .batch(selected(songs).map(\.id)) }
-                    .helpTip("Cambiar etiquetas o artistas de todas las canciones seleccionadas")
             } else {
-                Button("Info") { if let id = selection.first { model.panel = .edit(id) } }.disabled(selection.count != 1)
-            }
-            Button("Eliminar", role: .destructive) { if let song = selected(songs).first { confirmDelete(song) } }.disabled(selection.count != 1)
-            Spacer()
-            // Conteo y duración total: de la selección si la hay, o de toda la lista filtrada.
-            Text(summary(songs)).foregroundStyle(.secondary).monospacedDigit()
-            // Selección rápida. En la tabla también valen ⌘ clic, ⇧ clic y ⌘A.
-            ButtonGroup {
-                Button { selection = Set(songs.map(\.id)) } label: { GroupLabel("Seleccionar todas") }
-                    .disabled(songs.isEmpty || selection.count == songs.count)
-                    .tip("Selecciona todas las canciones de la lista (⌘A). Para varias sueltas: ⌘ clic; para un tramo: ⇧ clic")
-                GroupDivider()
-                Button { selection = [] } label: { GroupLabel("Ninguna") }
-                    .disabled(selection.isEmpty)
+                HStack(spacing: 8) {
+                    searchField.frame(width: 300).padding(.trailing, 8)
+                    queueButtons(songs)
+                    editButtons(songs)
+                    Spacer()
+                    summaryText(songs)
+                    selectButtons(songs)
+                }
             }
         }
         .helpTip("⌥ clic en Agregar, Al comienzo o Al final: la canción suena completa, sin sus marcas de inicio y fin. Aleatorio baraja y pone primero las menos reproducidas. Para seleccionar varias sueltas: ⌘ clic; para un tramo: ⇧ clic.")
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Buscar por título o artista", text: Bindable(library).search).textFieldStyle(.plain)
+            if !library.search.isEmpty {
+                Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).accessibilityLabel("Borrar búsqueda")
+            }
+        }
+        .padding(.horizontal, 10)
+        .modifier(InputBox())
+    }
+
+    private func queueButtons(_ songs: [Song]) -> some View {
+        let none = selection.isEmpty
+        let busy = model.mixer.isCrossfading
+        return ButtonGroup {
+            if model.mixer.queue.isEmpty {
+                Button { add(songs, mode: .prepend) } label: { GroupLabel("Agregar") }.disabled(none || busy)
+                GroupDivider()
+                Button {
+                    // Sin selección, entran todas las canciones filtradas.
+                    let chosen = none ? songs : selected(songs)
+                    model.mixer.add(chosen, mode: .random)
+                    selection = []
+                    model.panel = nil
+                } label: { GroupLabel("Aleatorio") }
+                .disabled(busy || (none ? songs.count : selection.count) < 2)
+                .tip("Baraja y pone primero las menos reproducidas")
+            } else {
+                Button { add(songs, mode: .prepend) } label: { GroupLabel("Al comienzo") }.disabled(none || busy)
+                GroupDivider()
+                Button { add(songs, mode: .append) } label: { GroupLabel("Al final") }.disabled(none || busy)
+            }
+        }
+    }
+
+    @ViewBuilder private func editButtons(_ songs: [Song]) -> some View {
+        if selection.count > 1 {
+            Button("Editar \(selection.count)") { model.panel = .batch(selected(songs).map(\.id)) }
+                .helpTip("Cambiar etiquetas o artistas de todas las canciones seleccionadas")
+        } else {
+            Button("Info") { if let id = selection.first { model.panel = .edit(id) } }.disabled(selection.count != 1)
+        }
+        Button("Eliminar", role: .destructive) { if let song = selected(songs).first { confirmDelete(song) } }.disabled(selection.count != 1)
+    }
+
+    /// Conteo y duración total: de la selección si la hay, o de toda la lista filtrada.
+    private func summaryText(_ songs: [Song]) -> some View {
+        Text(summary(songs)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
+    }
+
+    /// Selección rápida. En la tabla también valen ⌘ clic, ⇧ clic y ⌘A.
+    private func selectButtons(_ songs: [Song]) -> some View {
+        ButtonGroup {
+            Button { selection = Set(songs.map(\.id)) } label: { GroupLabel("Seleccionar todas") }
+                .disabled(songs.isEmpty || selection.count == songs.count)
+                .tip("Selecciona todas las canciones de la lista (⌘A). Para varias sueltas: ⌘ clic; para un tramo: ⇧ clic")
+            GroupDivider()
+            Button { selection = [] } label: { GroupLabel("Ninguna") }
+                .disabled(selection.isEmpty)
+        }
     }
 
     // MARK: - Tabla
@@ -152,9 +208,12 @@ struct LibraryPanel: View {
                 header("Título", .name).frame(maxWidth: .infinity, alignment: .leading)
                 header("Artista", .artist).frame(maxWidth: .infinity, alignment: .leading)
                 header("Duración", .duration, trailing: true).frame(width: Column.duration, alignment: .trailing)
-                header("R", .playCount, trailing: true).frame(width: Column.plays, alignment: .trailing)
-                    .tip("Veces reproducida")
-                Text("Decks").fontWeight(.medium).foregroundStyle(.secondary).frame(width: Column.decks, alignment: .center)
+                // En modo compacto no caben las reproducciones ni los botones de deck.
+                if !compact {
+                    header("R", .playCount, trailing: true).frame(width: Column.plays, alignment: .trailing)
+                        .tip("Veces reproducida")
+                    Text("Decks").fontWeight(.medium).foregroundStyle(.secondary).frame(width: Column.decks, alignment: .center)
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: 32)
@@ -167,7 +226,7 @@ struct LibraryPanel: View {
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(songs) { song in
-                                LibraryRow(song: song, selected: selection.contains(song.id), missing: missing.contains(song.id), model: model,
+                                LibraryRow(song: song, selected: selection.contains(song.id), missing: missing.contains(song.id), compact: compact, model: model,
                                            onClick: { click(song.id, in: songs) }, onOpen: { model.panel = .edit(song.id) })
                                     .draggable(dragPayload(for: song))
                                     .nativeContextMenu { menuEntries(ids: selection.contains(song.id) ? selection : [song.id], songs: songs) }
@@ -268,6 +327,8 @@ private struct LibraryRow: View {
     let song: Song
     let selected: Bool
     let missing: Bool
+    /// Modo compacto: sin las columnas de reproducciones y decks.
+    let compact: Bool
     let model: AppModel
     let onClick: () -> Void
     let onOpen: () -> Void
@@ -305,8 +366,10 @@ private struct LibraryRow: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(song.durationText).monospacedDigit().frame(width: Column.duration, alignment: .trailing)
-            Text("\(song.playCount)").monospacedDigit().frame(width: Column.plays, alignment: .trailing)
-            DeckLoadButtons(song: song, model: model).frame(width: Column.decks, alignment: .center)
+            if !compact {
+                Text("\(song.playCount)").monospacedDigit().frame(width: Column.plays, alignment: .trailing)
+                DeckLoadButtons(song: song, model: model).frame(width: Column.decks, alignment: .center)
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: 36)

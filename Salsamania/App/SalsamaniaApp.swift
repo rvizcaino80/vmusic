@@ -30,7 +30,7 @@ struct SalsamaniaApp: App {
                     Color.black
                 }
             }
-            .frame(minWidth: 1100, minHeight: 680)
+            .frame(minWidth: 780, minHeight: 680)
             .onAppear(perform: start)
         }
         .defaultSize(width: 1600, height: 950)
