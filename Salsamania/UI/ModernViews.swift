@@ -77,13 +77,16 @@ struct ModernDeckView: View {
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
                                         removal: .move(edge: .top).combined(with: .opacity)))
         }
-        .padding(DeckFill.inset)
+        .padding(16)
         .clipped()
         .frame(maxWidth: .infinity)
-        // Mientras suena, el fondo de la tarjeta se va llenando con el color del deck al ritmo de la canción.
-        .background(DeckFill(deck: deck, color: color))
-        // El deck que suena se distingue por el borde de su color.
-        .background(ModernCard(line: sounding ? color : Ink.cardLine, lineWidth: sounding ? 1.5 : 1))
+        // El deck que suena se distingue por el borde de su color. Mientras sale en la mezcla, ese borde
+        // lo dibuja `ArmingBorder`, que lo va deshaciendo.
+        .background(ModernCard(line: deck.status == .playing ? color : Ink.cardLine, lineWidth: deck.status == .playing ? 1.5 : 1))
+        // Justo antes de entrar, un trozo de ese borde gira cada vez más rápido hasta cerrarlo;
+        // al salir en la mezcla, al revés.
+        .overlay { ArmingBorder(deck: deck, other: deck === model.audio.deckA ? model.audio.deckB : model.audio.deckA,
+                                mixer: model.mixer, color: color) }
         .animation(.easeInOut(duration: 0.3), value: deck.status)
         .animation(.easeOut(duration: 0.45), value: deck.song?.id)
         .onHover { hovering = $0 }
@@ -233,6 +236,56 @@ private struct MixBadge: View {
 /// Fondo de avance del deck que suena: se llena de izquierda a derecha, muy tenue.
 /// Su borde coincide con el cursor de la onda: usa la misma escala (la canción entera) y el mismo
 /// margen que la onda tiene dentro de la tarjeta. Vista aparte: cambia con cada avance de la reproducción.
+/// Borde que gira en los cambios de deck, en los dos sentidos:
+///   - Entrada: en los últimos segundos antes de la mezcla, un trozo del borde gira alrededor de la
+///     tarjeta, cada vez más rápido y más largo, hasta cerrar el borde justo cuando el deck empieza a sonar.
+///   - Salida: durante la mezcla, el borde completo se va recortando en un trozo que gira, rápido al
+///     principio y cada vez más lento, hasta desaparecer cuando termina.
+/// Vista aparte: cambia 30 veces por segundo.
+private struct ArmingBorder: View {
+    let deck: Deck
+    let other: Deck
+    let mixer: Mixer
+    let color: Color
+    /// Segundos de anticipo de la entrada.
+    static let window: Double = 2
+    /// Vueltas que da el trozo en cada animación.
+    static let turns: Double = 3
+
+    /// Cuánto borde se ve (0…1), dónde empieza (vueltas) y su opacidad; nil si no toca.
+    private var spin: (fill: Double, phase: Double, opacity: Double)? {
+        if deck.status == .fading, let q = deck.fadeProgress {
+            // Salida: empieza entero y rápido, acaba corto y lento.
+            let rest = 1 - q
+            return (rest, Self.turns * (1 - rest * rest), min(1, rest / 0.15))
+        }
+        if deck.status.isLoadedIdle, !mixer.autopause, let seconds = other.secondsUntilFade, seconds <= Self.window {
+            // Entrada: empieza corto y lento, acaba entero y rápido.
+            let p = 1 - seconds / Self.window
+            return (p, Self.turns * p * p, 1)
+        }
+        return nil
+    }
+
+    var body: some View {
+        if let spin {
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            let start = spin.phase.truncatingRemainder(dividingBy: 1)
+            let length = min(1, 0.08 + 0.92 * pow(spin.fill, 3))
+            let end = start + length
+            let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round)
+            ZStack {
+                shape.trim(from: start, to: min(1, end)).stroke(color, style: stroke)
+                // Si el trozo pasa por el punto de inicio del contorno, se dibuja la parte que da la vuelta.
+                if end > 1 { shape.trim(from: 0, to: end - 1).stroke(color, style: stroke) }
+            }
+            .shadow(color: color.opacity(0.6 * spin.fill), radius: 4 * spin.fill)
+            .opacity(spin.opacity)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
 /// Contenido del deck que se va volviendo transparente al ritmo del crossfade de salida (hasta un 35 %).
 /// Vista aparte: el avance cambia 30 veces por segundo y así no se redibuja el deck entero.
 private struct DeckFadeOpacity<Content: View>: View {
@@ -241,23 +294,6 @@ private struct DeckFadeOpacity<Content: View>: View {
 
     var body: some View {
         content.opacity(1 - 0.65 * (deck.fadeProgress ?? 0))
-    }
-}
-
-private struct DeckFill: View {
-    let deck: Deck
-    let color: Color
-    /// Margen interior de la tarjeta del deck, que es donde empieza y termina la onda.
-    static let inset: CGFloat = 16
-
-    var body: some View {
-        let fraction = deck.status.isSounding && deck.duration > 0 ? min(1, max(0, deck.position / deck.duration)) : 0
-        GeometryReader { geo in
-            let edge = Self.inset + max(0, geo.size.width - 2 * Self.inset) * fraction
-            Rectangle().fill(color.opacity(0.10)).frame(width: deck.status.isSounding ? edge : 0)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityHidden(true)
     }
 }
 

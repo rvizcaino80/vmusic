@@ -393,6 +393,20 @@ final class Deck {
         return min(1, max(0, 1 - (fadeEndAt - position) / rate / fadeLength))
     }
 
+    /// Segundos reales que faltan para que este deck empiece a mezclar hacia el otro (mientras suena).
+    /// Usa las mismas reglas que `tick()`: el crossfade antes del final o el punto de mezcla adelantado.
+    var secondsUntilFade: Double? {
+        guard status == .playing, let song else { return nil }
+        let r = rate
+        let end = endMark
+        let crossfade = crossfadeLength
+        var seconds = (end - position) / r - crossfade
+        if song.noCrossfade != true, let fade = fadeStartSec {
+            seconds = min(seconds, (min(fade, end - max(0.1, crossfade) * r) - position) / r)
+        }
+        return max(0, seconds)
+    }
+
     // MARK: - Reloj
 
     /// Llamado ~30 veces por segundo. Aplica el crossfade y detecta el final.
