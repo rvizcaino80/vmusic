@@ -509,6 +509,11 @@ struct DownloadPanel: View {
     @State private var spotifyLink = false
     /// Pestaña visible: "new" (descargar una canción) o "list" (ver las descargas).
     @State private var tab = "new"
+    /// Marcas, velocidad y demás que llegaron con una canción compartida, y el vídeo al que pertenecen.
+    @State private var sharedExtras: SongExtras?
+    @State private var sharedVideo: String?
+    /// Aviso de lo que trae la canción compartida que está en el formulario.
+    @State private var sharedNote: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -554,6 +559,9 @@ struct DownloadPanel: View {
                             Spacer()
                             Button("Importar la lista") { model.importSpotifyList(url) }
                         }
+                    }
+                    if let sharedNote {
+                        Text(sharedNote).font(.gl(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if loadingInfo { ProgressView().controlSize(.small) }
                     if let message { Text(message).font(.gl(.callout)).foregroundStyle(.red) }
@@ -610,8 +618,10 @@ struct DownloadPanel: View {
                 model.downloads.revealList = false
                 tab = "list"
             }
-            pasteFromClipboard()
+            if model.pendingShared != nil { applyShared() } else { pasteFromClipboard() }
         }
+        // Una canción compartida que llega con el panel ya abierto.
+        .onChange(of: model.pendingShared) { _, value in if value != nil { applyShared() } }
     }
 
     /// Último enlace enviado a descargar, para no volver a pegarlo al reabrir el panel.
@@ -630,6 +640,7 @@ struct DownloadPanel: View {
             videoID = nil
             playlistID = nil
             spotifyLink = false
+            clearShared()
             return
         }
         playlistID = DownloadManager.playlistID(from: text)
@@ -641,6 +652,8 @@ struct DownloadPanel: View {
         }
         guard id != videoID else { return }
         videoID = id
+        // Se pegó otro enlace: lo que traía la canción compartida ya no corresponde.
+        clearShared()
         if (try? model.db.songExists(ytid: id)) == true { message = "Esa canción ya está en la biblioteca." }
         loadingInfo = true
         Task { @MainActor in
@@ -662,6 +675,69 @@ struct DownloadPanel: View {
                 }
             }
             artists = matched.isEmpty ? [nil] : matched
+        }
+    }
+
+    private func clearShared() {
+        sharedExtras = nil
+        sharedVideo = nil
+        sharedNote = nil
+    }
+
+    /// Rellena el formulario con una canción compartida, como si se hubiera pegado su enlace,
+    /// pero con los datos que eligió quien la envió en lugar de los de YouTube.
+    private func applyShared() {
+        guard let shared = model.pendingShared else { return }
+        model.pendingShared = nil
+        tab = "new"
+        message = nil
+        playlistID = nil
+        spotifyLink = false
+        // El vídeo se fija antes que el enlace: así el cambio de enlace no va a buscar los datos a YouTube.
+        videoID = shared.videoID
+        url = "https://music.youtube.com/watch?v=\(shared.videoID)"
+        title = model.titleStyle.format(shared.title)
+        cantante = shared.cantante ?? ""
+        compositor = shared.compositor ?? ""
+        note = shared.note ?? ""
+        // Artistas: los que ya existen quedan elegidos; los demás se ofrecen para crearlos.
+        suggestions = shared.artists
+        unmatched = []
+        var matched: [Int64?] = []
+        for name in shared.artists {
+            if let match = ArtistMatcher.match(name, in: model.library.artists) {
+                matched.append(match.artist.id)
+                if !match.exact { unmatched.append(name) }
+            } else {
+                matched.append(nil)
+                unmatched.append(name)
+            }
+        }
+        artists = matched.isEmpty ? [nil] : matched
+        // Etiquetas: se marcan las que existen; las que no, se avisan para crearlas si se quiere.
+        var chosen: Set<Int64> = []
+        var missing: [String] = []
+        for name in shared.tags {
+            let slug = Database.slug(name)
+            if let tag = model.library.assignableTags.first(where: { $0.name == slug }) { chosen.insert(tag.id) } else { missing.append(slug) }
+        }
+        tags = chosen
+        newTag = missing.first ?? ""
+        sharedExtras = SongExtras(start: shared.start, end: shared.end, speed: shared.speed, noCrossfade: shared.noCrossfade)
+        sharedVideo = shared.videoID
+        var parts = ["Canción compartida. Revisa los datos y pulsa «Descargar»."]
+        var extras: [String] = []
+        if shared.start != nil || shared.end != nil { extras.append("marcas de inicio y fin") }
+        if shared.speed != 0 { extras.append("velocidad \(shared.speed > 0 ? "+" : "")\(shared.speed)") }
+        if shared.noCrossfade { extras.append("terminar sin crossfade") }
+        if !extras.isEmpty { parts.append("Trae " + extras.joined(separator: ", ") + ", que se aplican al descargar.") }
+        if !missing.isEmpty { parts.append("Etiquetas que no tienes: " + missing.joined(separator: ", ") + ".") }
+        sharedNote = parts.joined(separator: " ")
+        thumbnail = nil
+        let id = shared.videoID
+        Task { @MainActor in
+            let cover = await CoverResolver.youtubeMusicCoverURL(videoID: id)
+            if videoID == id { thumbnail = cover }
         }
     }
 
@@ -707,7 +783,10 @@ struct DownloadPanel: View {
         guard let videoID else { return }
         model.downloads.start(DownloadRequest(videoID: videoID, title: model.titleStyle.format(title), cantante: cantante.nilIfEmpty,
                                               compositor: compositor.nilIfEmpty, note: note.nilIfEmpty,
-                                              artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags), coverURL: thumbnail))
+                                              artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags), coverURL: thumbnail,
+                                              // Marcas y velocidad de una canción compartida, si el formulario sigue siendo de ese vídeo.
+                                              extras: sharedVideo == videoID ? sharedExtras : nil))
+        clearShared()
         Self.lastSubmitted = videoID
         // El formulario se limpia de inmediato para permitir varias descargas a la vez.
         url = ""

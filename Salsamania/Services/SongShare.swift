@@ -110,8 +110,8 @@ extension AppModel {
         }
     }
 
-    /// Recibe una canción compartida (de un archivo o de una tarjeta): comprueba si ya está,
-    /// muestra lo que trae y, tras confirmar, la descarga.
+    /// Recibe una canción compartida (de un archivo o de una tarjeta): comprueba si ya está y, si no,
+    /// la lleva al formulario de descarga para revisarla.
     func openShared(_ shared: SharedSong) {
         // Ya está en la biblioteca: por el mismo vídeo, o por título y artista.
         let item = ImportList.Item(artists: shared.artists, title: shared.title, link: nil)
@@ -123,43 +123,10 @@ extension AppModel {
             showToast("«\(shared.title)» ya se está descargando")
             return
         }
-        // Lo que habría que crear, para que se vea antes de aceptar.
-        let newArtists = shared.artists.filter { ArtistMatcher.match($0, in: library.artists) == nil }
-        let known = Set(library.assignableTags.map(\.name))
-        let newTags = shared.tags.filter { !known.contains(Database.slug($0)) }
-        var lines = shared.summaryLines
-        if !newArtists.isEmpty { lines.append("Se creará el artista: " + newArtists.joined(separator: ", ")) }
-        if !newTags.isEmpty { lines.append("Se creará la etiqueta: " + newTags.joined(separator: ", ")) }
-        lines.append("El audio se descarga de YouTube Music.")
-        confirm(title: "¿Agregar «\(shared.title)»?", message: lines.joined(separator: "\n"), confirm: "Descargar") { [weak self] in
-            self?.downloadShared(shared)
-        }
-    }
-
-    private func downloadShared(_ shared: SharedSong) {
-        var artistIDs: [Int64] = []
-        for name in shared.artists {
-            if let match = ArtistMatcher.match(name, in: library.artists) {
-                artistIDs.append(match.artist.id)
-            } else if let created = try? db.createArtist(name: name) {
-                artistIDs.append(created.id)
-                library.reload()
-            }
-        }
-        var tagIDs: [Int64] = []
-        for name in shared.tags {
-            let slug = Database.slug(name)
-            if let existing = library.assignableTags.first(where: { $0.name == slug }) {
-                tagIDs.append(existing.id)
-            } else if let created = try? db.createTag(name: name) {
-                tagIDs.append(created.id)
-                library.reload()
-            }
-        }
-        downloads.start(DownloadRequest(videoID: shared.videoID, title: titleStyle.format(shared.title), cantante: shared.cantante,
-                                        compositor: shared.compositor, note: shared.note, artistIDs: artistIDs, tagIDs: tagIDs, coverURL: nil,
-                                        extras: SongExtras(start: shared.start, end: shared.end, speed: shared.speed, noCrossfade: shared.noCrossfade)))
-        downloads.revealList = true
+        // Se abre el formulario de descarga ya rellenado, igual que al pegar un enlace: ahí se puede
+        // cambiar cualquier dato antes de pulsar «Descargar».
+        shareCard = nil
+        pendingShared = shared
         panel = .download
     }
 }

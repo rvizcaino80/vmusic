@@ -21,10 +21,12 @@ struct LibraryPanel: View {
             HStack(alignment: .top, spacing: 0) {
                 // Filtros en una columna lateral, sin recuadros.
                 VStack(alignment: .leading, spacing: 18) {
-                    FilterList(title: "Artistas", items: library.artists.map { ($0.id, $0.name) }, deselected: Bindable(library).deselectedArtists,
+                    FilterList(title: "Artistas", noun: "este artista", items: library.artists.map { ($0.id, $0.name) },
+                               deselected: Bindable(library).deselectedArtists, rejected: library.rejectedArtists, onReject: { library.toggleRejected(artist: $0) },
                                mode: Bindable(library).artistMode, filter: $artistFilter,
                                onAll: { _ in library.selectAllArtists() }, onNone: library.selectNoArtists, onSolo: library.selectOnlyArtist, model: model)
-                    FilterList(title: "Etiquetas", items: library.tags.map { ($0.id, $0.name) }, deselected: Bindable(library).deselectedTags,
+                    FilterList(title: "Etiquetas", noun: "esta etiqueta", items: library.tags.map { ($0.id, $0.name) },
+                               deselected: Bindable(library).deselectedTags, rejected: library.rejectedTags, onReject: { library.toggleRejected(tag: $0) },
                                mode: Bindable(library).tagMode, filter: $tagFilter,
                                onAll: { library.selectAllTags(includeExcluded: $0) }, onNone: library.selectNoTags, onSolo: library.selectOnlyTag, model: model)
                 }
@@ -355,8 +357,13 @@ struct PreviewCell: View {
 /// Lista de filtros con casillas (artistas o etiquetas).
 struct FilterList: View {
     let title: String
+    /// Cómo se nombra un elemento en el menú: «este artista», «esta etiqueta».
+    let noun: String
     let items: [(id: Int64, name: String)]
     @Binding var deselected: Set<Int64>
+    /// Elementos en estado «sin»: las canciones que los tengan quedan fuera.
+    let rejected: Set<Int64>
+    let onReject: (Int64) -> Void
     @Binding var mode: MatchMode
     @Binding var filter: String
     let onAll: (Bool) -> Void
@@ -370,7 +377,11 @@ struct FilterList: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.gl(.headline))
-                Text("\(items.count - items.filter { deselected.contains($0.id) }.count)/\(items.count)").foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                Text("\(items.count - items.filter { deselected.contains($0.id) || rejected.contains($0.id) }.count)/\(items.count)").foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                if !rejected.isEmpty {
+                    Text("\(rejected.count) sin").foregroundStyle(Ink.warning).monospacedDigit().fixedSize()
+                        .tip("Elementos en «sin»: las canciones que los tengan no aparecen. Clic derecho en uno para cambiarlo.")
+                }
                 Spacer(minLength: 4)
                 // ⌥ clic en "Todos" incluye también las etiquetas excluidas en Ajustes.
                 ButtonGroup {
@@ -395,14 +406,22 @@ struct FilterList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(visible, id: \.id) { item in
-                        FilterRow(name: item.name, isOn: !deselected.contains(item.id), solo: model.isOptionDown) {
+                        let isRejected = rejected.contains(item.id)
+                        FilterRow(name: item.name, isOn: !deselected.contains(item.id) && !isRejected, rejected: isRejected, solo: model.isOptionDown) {
                             if NSEvent.modifierFlags.contains(.option) {
                                 onSolo(item.id)
+                            } else if isRejected {
+                                // Un clic normal sobre un «sin» lo devuelve a marcado.
+                                onReject(item.id)
                             } else if deselected.contains(item.id) {
                                 deselected.remove(item.id)
                             } else {
                                 deselected.insert(item.id)
                             }
+                        }
+                        // Clic derecho: el tercer estado, además de marcado y desmarcado.
+                        .nativeContextMenu {
+                            [.action(isRejected ? "Volver a incluir" : "Sin \(noun)") { onReject(item.id) }]
                         }
                     }
                 }
@@ -414,14 +433,25 @@ struct FilterList: View {
 private struct FilterRow: View {
     let name: String
     let isOn: Bool
+    /// Estado «sin»: se dibuja tachado y con una casilla roja con un guion.
+    var rejected = false
     let solo: Bool
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 6) {
-            CheckMark(isOn: isOn, size: 17)
-            Text(name).lineLimit(1)
+            if rejected {
+                let shape = RoundedRectangle(cornerRadius: 17 * 0.33, style: .continuous)
+                ZStack {
+                    shape.fill(Color(hex: 0xdc2626))
+                    Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                }
+                .frame(width: 17, height: 17)
+            } else {
+                CheckMark(isOn: isOn, size: 17)
+            }
+            Text(name).lineLimit(1).strikethrough(rejected).foregroundStyle(rejected ? AnyShapeStyle(Color(hex: 0xdc2626)) : AnyShapeStyle(.primary))
             Spacer(minLength: 0)
             if solo && hovering { Text("SOLO").fontWeight(.bold).foregroundStyle(.tint) }
         }
@@ -433,7 +463,7 @@ private struct FilterRow: View {
         .onTapGesture(perform: action)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(isOn ? "activado" : "desactivado")
+        .accessibilityValue(rejected ? "sin: las canciones que lo tengan no aparecen" : isOn ? "activado" : "desactivado")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, action)
     }

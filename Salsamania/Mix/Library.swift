@@ -19,6 +19,10 @@ final class Library {
     // Se guardan los deseleccionados: lo nuevo queda seleccionado por defecto.
     var deselectedArtists: Set<Int64> { didSet { changed() } }
     var deselectedTags: Set<Int64> { didSet { changed() } }
+    /// Artistas y etiquetas marcados como «sin»: cualquier canción que los tenga queda fuera de la lista,
+    /// aunque entre por otro artista u otra etiqueta. Es distinto de desmarcar, que solo deja de incluir.
+    var rejectedArtists: Set<Int64> { didSet { changed() } }
+    var rejectedTags: Set<Int64> { didSet { changed() } }
     /// Se llama cada vez que la biblioteca se vuelve a leer de la base de datos.
     @ObservationIgnored var onReload: (() -> Void)?
     var artistMode: MatchMode { didSet { changed() } }
@@ -44,6 +48,8 @@ final class Library {
         } else {
             deselectedTags = settings.excludedTagIDs
         }
+        rejectedArtists = Set((defaults.array(forKey: "lib.rejectedArtists") as? [Int] ?? []).map(Int64.init))
+        rejectedTags = Set((defaults.array(forKey: "lib.rejectedTags") as? [Int] ?? []).map(Int64.init))
         artistMode = MatchMode(rawValue: defaults.string(forKey: "lib.artistMode") ?? "") ?? .any
         tagMode = MatchMode(rawValue: defaults.string(forKey: "lib.tagMode") ?? "") ?? .any
         search = defaults.string(forKey: "lib.search") ?? ""
@@ -64,6 +70,8 @@ final class Library {
     private func save() {
         defaults.set(deselectedArtists.map { Int($0) }, forKey: "lib.deselectedArtists")
         defaults.set(deselectedTags.map { Int($0) }, forKey: "lib.deselectedTags")
+        defaults.set(rejectedArtists.map { Int($0) }, forKey: "lib.rejectedArtists")
+        defaults.set(rejectedTags.map { Int($0) }, forKey: "lib.rejectedTags")
         defaults.set(artistMode.rawValue, forKey: "lib.artistMode")
         defaults.set(tagMode.rawValue, forKey: "lib.tagMode")
         defaults.set(search, forKey: "lib.search")
@@ -129,9 +137,13 @@ final class Library {
     /// Reglas de filtrado, separadas del estado para poder probarlas.
     static func filter(_ songs: [Song], artistIDs: Set<Int64>, allArtists: Bool, artistMode: MatchMode,
                        tagIDs: Set<Int64>, allTags: Bool, tagMode: MatchMode, includeUntagged: Bool,
+                       rejectedArtistIDs: Set<Int64> = [], rejectedTagIDs: Set<Int64> = [],
                        query: String, searchKey: (Song) -> String) -> [Song] {
         guard !artistIDs.isEmpty, !tagIDs.isEmpty else { return [] }
         return songs.filter { song in
+            // «Sin»: basta con que la canción tenga uno de los rechazados para quedar fuera.
+            if !rejectedArtistIDs.isEmpty, song.artists.contains(where: { rejectedArtistIDs.contains($0.id) }) { return false }
+            if !rejectedTagIDs.isEmpty, song.tags.contains(where: { rejectedTagIDs.contains($0.id) }) { return false }
             if !allArtists {
                 let ids = Set(song.artists.map(\.id))
                 if artistMode == .any ? ids.isDisjoint(with: artistIDs) : !artistIDs.isSubset(of: ids) { return false }
@@ -151,11 +163,13 @@ final class Library {
     }
 
     private func refilter() {
-        let artistIDs = Set(artists.map(\.id)).subtracting(deselectedArtists)
-        let tagIDs = Set(tags.map(\.id)).subtracting(deselectedTags)
+        // Un rechazado no cuenta entre los marcados: no puede incluir y excluir a la vez.
+        let artistIDs = Set(artists.map(\.id)).subtracting(deselectedArtists).subtracting(rejectedArtists)
+        let tagIDs = Set(tags.map(\.id)).subtracting(deselectedTags).subtracting(rejectedTags)
         var result = Library.filter(songs, artistIDs: artistIDs, allArtists: artistIDs.count == artists.count, artistMode: artistMode,
                                     tagIDs: tagIDs, allTags: tagIDs.count == tags.count, tagMode: tagMode,
                                     includeUntagged: deselectedTags.isSubset(of: settings.excludedTagIDs),
+                                    rejectedArtistIDs: rejectedArtists, rejectedTagIDs: rejectedTags,
                                     query: search.trimmed.normalizedForSearch) { [searchKeys] in searchKeys[$0.id] ?? $0.searchKey }
         let artistKeys = artistKeys
         let sort = sort, ascending = ascending
@@ -182,24 +196,61 @@ final class Library {
         refilter()
     }
 
-    func selectAllArtists() { deselectedArtists = [] }
-    func selectNoArtists() { deselectedArtists = Set(artists.map(\.id)) }
-    func selectOnlyArtist(_ id: Int64) { deselectedArtists = Set(artists.map(\.id)).subtracting([id]) }
+    // «Todos», «Ninguno» y «solo» devuelven la lista a su estado normal: también quitan los «sin».
+    func selectAllArtists() {
+        rejectedArtists = []
+        deselectedArtists = []
+    }
+    func selectNoArtists() {
+        rejectedArtists = []
+        deselectedArtists = Set(artists.map(\.id))
+    }
+    func selectOnlyArtist(_ id: Int64) {
+        rejectedArtists = []
+        deselectedArtists = Set(artists.map(\.id)).subtracting([id])
+    }
+
+    /// Marca o desmarca un artista como «sin». Al rechazarlo deja de estar desmarcado: son estados distintos.
+    func toggleRejected(artist id: Int64) {
+        if rejectedArtists.contains(id) { rejectedArtists.remove(id) } else {
+            deselectedArtists.remove(id)
+            rejectedArtists.insert(id)
+        }
+    }
+
+    func toggleRejected(tag id: Int64) {
+        if rejectedTags.contains(id) { rejectedTags.remove(id) } else {
+            deselectedTags.remove(id)
+            rejectedTags.insert(id)
+        }
+    }
 
     /// "Todos" deja fuera las etiquetas excluidas en Ajustes, salvo que se pida incluirlas.
-    func selectAllTags(includeExcluded: Bool = false) { deselectedTags = includeExcluded ? [] : settings.excludedTagIDs }
-    func selectNoTags() { deselectedTags = Set(tags.map(\.id)) }
-    func selectOnlyTag(_ id: Int64) { deselectedTags = Set(tags.map(\.id)).subtracting([id]) }
+    func selectAllTags(includeExcluded: Bool = false) {
+        rejectedTags = []
+        deselectedTags = includeExcluded ? [] : settings.excludedTagIDs
+    }
+    func selectNoTags() {
+        rejectedTags = []
+        deselectedTags = Set(tags.map(\.id))
+    }
+    func selectOnlyTag(_ id: Int64) {
+        rejectedTags = []
+        deselectedTags = Set(tags.map(\.id)).subtracting([id])
+    }
 
     /// Filtro rápido al pulsar un artista: solo ese artista, todas las etiquetas, sin búsqueda.
     func showOnly(artistID: Int64) {
         selectOnlyArtist(artistID)
+        rejectedTags = []
         deselectedTags = []
         search = ""
     }
 
     /// Quita todos los filtros, incluidas las etiquetas excluidas en Ajustes, para que se vea cualquier canción.
     func showEverything() {
+        rejectedArtists = []
+        rejectedTags = []
         deselectedArtists = []
         deselectedTags = []
         search = ""
@@ -207,6 +258,8 @@ final class Library {
 
     /// Doble Esc: restablece todos los filtros.
     func resetFilters() {
+        rejectedArtists = []
+        rejectedTags = []
         deselectedArtists = []
         deselectedTags = settings.excludedTagIDs
         search = ""

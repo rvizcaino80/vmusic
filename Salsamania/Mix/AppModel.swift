@@ -85,6 +85,8 @@ final class AppModel {
     private(set) var toast: String?
     private(set) var toastIsError = false
     private(set) var history: [HistoryEntry] = []
+    /// Canción compartida que el panel Descargar debe cargar en su formulario (nil si no hay ninguna pendiente).
+    var pendingShared: SharedSong?
     /// Tarjeta de canción que se está mostrando para copiarla (nil si no hay ninguna a la vista).
     var shareCard: ShareCard?
     /// Canciones marcadas para eliminarse de la biblioteca en cuanto salgan de su deck

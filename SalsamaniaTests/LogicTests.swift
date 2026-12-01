@@ -357,6 +357,21 @@ final class MixLogicTests: XCTestCase {
         XCTAssertNil(SharedSong(cardPayload: "salsamania:no-es-base64"))
     }
 
+    func testFilterRejectsSongsWithATag() {
+        // Tres canciones: solo etiqueta 1, etiquetas 1 y 2, y solo etiqueta 2.
+        var both = song(2, tag: 1, artist: 1)
+        both.tags.append(Tag(id: 2, name: "tag2"))
+        let songs = [song(1, tag: 1, artist: 1), both, song(3, tag: 2, artist: 1)]
+        func run(tags: Set<Int64>, rejected: Set<Int64>) -> [Int64] {
+            Library.filter(songs, artistIDs: [1], allArtists: true, artistMode: .any, tagIDs: tags, allTags: false, tagMode: .any,
+                           includeUntagged: false, rejectedTagIDs: rejected, query: "") { $0.searchKey }.map(\.id)
+        }
+        // Marcar solo la 1 incluye también la que además tiene la 2.
+        XCTAssertEqual(run(tags: [1], rejected: []), [1, 2])
+        // Con la 2 en «sin», queda solo la que tiene la 1 y no la 2.
+        XCTAssertEqual(run(tags: [1], rejected: [2]), [1])
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.
