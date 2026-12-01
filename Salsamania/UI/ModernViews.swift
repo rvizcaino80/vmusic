@@ -108,6 +108,7 @@ struct ModernDeckView: View {
                             .foregroundStyle(sounding ? color : Ink.fg.opacity(0.55))
                         if deck.status == .loading { ProgressView().controlSize(.small) }
                         if let error = deck.loadError { Text(error).font(.gl(.callout)).foregroundStyle(.red).lineLimit(1) }
+                        if !compact { tags }
                     }
                     title
                     artists
@@ -166,6 +167,36 @@ struct ModernDeckView: View {
                 .tip("Editar información")
         } else {
             Text("Sin canción").font(.gl(size: 22, weight: .semibold)).foregroundStyle(Ink.fg.opacity(0.4))
+        }
+    }
+
+    /// Etiquetas de la canción en píldoras grises (sin «agregado reciente»), como mucho 3. Un clic abre la
+    /// biblioteca con solo esa etiqueta.
+    @ViewBuilder private var tags: some View {
+        if let song = deck.song {
+            let own = song.tags.filter { $0.id != Tag.recentID }
+            HStack(spacing: 4) {
+                ForEach(own.prefix(3)) { tag in
+                    Button {
+                        model.library.showOnly(tagID: tag.id)
+                        model.panel = .library
+                    } label: {
+                        Text(tag.name)
+                            .font(.gl(size: 11, weight: .medium))
+                            .foregroundStyle(Ink.fg.opacity(0.6))
+                            .padding(.horizontal, 7).frame(height: 18)
+                            .background(Capsule().fill(Ink.fg.opacity(0.08)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .tip("Ver canciones de esta etiqueta")
+                }
+                if own.count > 3 {
+                    Text("+\(own.count - 3)").font(.gl(size: 11, weight: .medium)).foregroundStyle(Ink.fg.opacity(0.45))
+                        .tip(own.dropFirst(3).map(\.name).joined(separator: ", "))
+                }
+            }
+            .lineLimit(1)
         }
     }
 

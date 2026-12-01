@@ -267,6 +267,13 @@ final class Library {
         search = ""
     }
 
+    /// Solo las canciones de una etiqueta: todos los artistas y sin búsqueda.
+    func showOnly(tagID: Int64) {
+        selectOnlyTag(tagID)
+        selectAllArtists()
+        search = ""
+    }
+
     /// Quita todos los filtros, incluidas las etiquetas excluidas en Ajustes, para que se vea cualquier canción.
     func showEverything() {
         rejectedArtists = []
