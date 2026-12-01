@@ -198,14 +198,35 @@ enum Metadata {
         return t.prefix(1).uppercased() + t.dropFirst()
     }
 
+    /// Artistas de la biblioteca cuyo nombre lleva un separador («Wisin y Yandel»): no se parten.
+    /// Lo actualiza la biblioteca al cargar.
+    static var knownGroups: [String] = []
+
     /// Separa "A, B & C feat. D" en nombres individuales y quita el sufijo "- Topic".
+    /// Los dúos y grupos que ya existen como artista se respetan enteros.
     static func splitArtists(_ raw: String) -> [String] {
-        let cleaned = raw.replacingOccurrences(of: "\\s*-\\s*Topic\\s*$", with: "", options: [.regularExpression, .caseInsensitive])
-        let separators = "\\s*(?:,|;|/|&|\\+|\\s+y\\s+|\\s+and\\s+|\\s+feat\\.?\\s+|\\s+featuring\\s+|\\s+ft\\.?\\s+|\\s+x\\s+)\\s*"
-        let parts = cleaned.replacingOccurrences(of: separators, with: "\u{1F}", options: [.regularExpression, .caseInsensitive])
-            .split(separator: "\u{1F}").map { String($0).trimmed }.filter { !$0.isEmpty }
+        var cleaned = raw.replacingOccurrences(of: "\\s*-\\s*Topic\\s*$", with: "", options: [.regularExpression, .caseInsensitive])
+        // Los grupos conocidos se cambian por una marca antes de partir y se devuelven con su nombre en la biblioteca.
+        var groups: [String] = []
+        for name in knownGroups.sorted(by: { $0.count > $1.count }) {
+            guard let range = cleaned.range(of: name, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            cleaned.replaceSubrange(range, with: "\u{1E}\(groups.count)\u{1E}")
+            groups.append(name)
+        }
+        let parts = splitParts(cleaned).map { part in
+            groups.indices.reduce(part) { $0.replacingOccurrences(of: "\u{1E}\($1)\u{1E}", with: groups[$1]) }
+        }
         var seen = Set<String>()
         return parts.filter { seen.insert($0.normalizedForSearch).inserted }
+    }
+
+    /// Parte por comas, «&», «y», «feat.»… «y», «&» y «and» no parten un nombre de orquesta:
+    /// «Fruko y sus Tesos», «Willie Colón y su Orquesta».
+    static func splitParts(_ text: String) -> [String] {
+        let band = "(?!\\s*(?:sus?|his|her|their)\\b)"
+        let separators = "\\s*(?:,|;|/|&\(band)|\\+|\\s+y\\s+\(band)|\\s+and\\s+\(band)|\\s+feat\\.?\\s+|\\s+featuring\\s+|\\s+ft\\.?\\s+|\\s+x\\s+)\\s*"
+        return text.replacingOccurrences(of: separators, with: "\u{1F}", options: [.regularExpression, .caseInsensitive])
+            .split(separator: "\u{1F}").map { String($0).trimmed }.filter { !$0.isEmpty }
     }
 
     static func fetch(videoID: String) async -> Info? {

@@ -8,7 +8,9 @@ enum SongSort: String { case name, artist, duration, playCount, createdAt, bpm, 
 @Observable
 final class Library {
     private(set) var songs: [Song] = []
-    private(set) var artists: [Artist] = []
+    private(set) var artists: [Artist] = [] {
+        didSet { Metadata.knownGroups = artists.map(\.name).filter { Metadata.splitParts($0).count > 1 } }
+    }
     private(set) var tags: [Tag] = []
     private(set) var songsByID: [Int64: Song] = [:]
     /// Canciones que pasan los filtros, ya ordenadas. Se recalcula solo cuando cambia algo.
