@@ -157,6 +157,9 @@ struct DownloadsListView: View {
                 if task.request != nil { Button("Reintentar") { manager.retry(task.id) } }
                 Button("Quitar") { manager.dismiss(task.id) }
             case .done:
+                if let song = model.library.songs.first(where: { $0.ytid == task.videoID }) {
+                    Button("Ver en biblioteca") { model.revealInLibrary(song) }
+                }
                 Button("Quitar") { manager.dismiss(task.id) }
             case .downloading, .saving:
                 EmptyView()
