@@ -126,7 +126,7 @@ struct ModernDeckView: View {
                             .font(.gl(.callout).weight(.medium)).foregroundStyle(Ink.fg.opacity(0.6))
                             .tip("Velocidad base")
                     }
-                    if model.settings.showMixAdjustment && !compact { MixBadge(deck: deck, mixer: model.mixer, color: color) }
+                    if model.settings.showMixAdjustment { MixBadge(deck: deck, mixer: model.mixer, color: color) }
                 }
                 Spacer(minLength: 0)
                 // Con Opción pulsada y el cursor sobre el deck aparece «Eliminar». Una vez marcada,
@@ -250,23 +250,32 @@ private struct MixBadge: View {
     let color: Color
 
     var body: some View {
-        if let factor = mixer.mixAdjustment(for: deck) {
+        // Se ve siempre que haya una mezcla prevista, para que al cambiar la velocidad se note el efecto en vivo.
+        switch mixer.mixPreview(for: deck) {
+        case .factor(let factor):
             let points = Int(((factor - 1) * 100).rounded())
-            if points != 0 {
-                Text("Mix \(points > 0 ? "+" : "−")\(abs(points))")
-                    .font(.gl(.callout).weight(.semibold)).monospacedDigit().foregroundStyle(color)
-                    .tip(deck.isTempoSynced
-                         ? "Tempo igualado: la mezcla está cambiando la velocidad de esta canción y vuelve poco a poco a la suya"
-                         : "Tempo igualado: al mezclar, esta canción entrará con este cambio de velocidad para acercarse a la que suena")
-                    .accessibilityLabel("Ajuste de tempo de la mezcla: \(points > 0 ? "más" : "menos") \(abs(points))")
-            }
+            Text(points == 0 ? "Mix 0" : "Mix \(points > 0 ? "+" : "−")\(abs(points))")
+                .font(.gl(.callout).weight(.semibold)).monospacedDigit()
+                .foregroundStyle(points == 0 ? AnyShapeStyle(Ink.fg.opacity(0.5)) : AnyShapeStyle(color))
+                .tip(deck.isTempoSynced
+                     ? "Tempo igualado: la mezcla está cambiando la velocidad de esta canción y vuelve poco a poco a la suya"
+                     : points == 0 ? "Tempo igualado: el tempo ya coincide con el de la que suena; entrará sin cambio de velocidad"
+                     : "Tempo igualado: al mezclar, esta canción entrará con este cambio de velocidad para acercarse a la que suena")
+                .accessibilityLabel(points == 0 ? "Ajuste de tempo de la mezcla: ninguno" : "Ajuste de tempo de la mezcla: \(points > 0 ? "más" : "menos") \(abs(points))")
+        case .outOfRange:
+            Text("Mix —").font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.fg.opacity(0.4))
+                .tip("Tempo igualado: los tempos están a más de un 10 % y la mezcla no los igualará. Acerca la velocidad de una de las dos canciones")
+                .accessibilityLabel("Tempos demasiado distintos para igualarlos")
+        case .missingBPM:
+            Text("Mix —").font(.gl(.callout).weight(.semibold)).foregroundStyle(Ink.fg.opacity(0.4))
+                .tip("Tempo igualado: falta el tempo (BPM) de alguna de las dos canciones")
+                .accessibilityLabel("Falta el tempo de alguna canción")
+        case nil:
+            EmptyView()
         }
     }
 }
 
-/// Fondo de avance del deck que suena: se llena de izquierda a derecha, muy tenue.
-/// Su borde coincide con el cursor de la onda: usa la misma escala (la canción entera) y el mismo
-/// margen que la onda tiene dentro de la tarjeta. Vista aparte: cambia con cada avance de la reproducción.
 /// Anticipo de la entrada del deck: en los últimos segundos antes de la mezcla, un trozo del borde gira
 /// alrededor de la tarjeta, cada vez más rápido y más largo, hasta cerrar el borde justo cuando el deck
 /// empieza a sonar. Vista aparte: cambia 30 veces por segundo.

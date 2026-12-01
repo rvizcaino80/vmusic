@@ -193,13 +193,42 @@ final class Mixer {
         lastActive = next
     }
 
+    /// Diferencia máxima de tempo que el tempo igualado corrige.
+    static let tempoSyncLimit = 0.10
+
     /// Factor de velocidad que acerca `incoming` al tempo de `outgoing`. Admite que el tempo
     /// detectado esté al doble o a la mitad. Devuelve 1 si la diferencia supera el límite.
-    static func tempoSyncFactor(outgoing: Double, incoming: Double, limit: Double = 0.08) -> Double {
+    static func tempoSyncFactor(outgoing: Double, incoming: Double, limit: Double = tempoSyncLimit) -> Double {
         guard outgoing > 0, incoming > 0 else { return 1 }
         let raw = outgoing / incoming
         let best = [raw, raw * 2, raw / 2].min { abs($0 - 1) < abs($1 - 1) } ?? 1
         return abs(best - 1) <= limit ? best : 1
+    }
+
+    /// Lo que el indicador «Mix» de un deck tiene que mostrar.
+    enum MixPreview {
+        /// Factor de velocidad real (durante la mezcla) o previsto (en espera).
+        case factor(Double)
+        /// Los tempos están demasiado lejos (más del 10 %): la mezcla no los igualará.
+        case outOfRange
+        /// Falta el tempo de alguna de las dos canciones.
+        case missingBPM
+    }
+
+    /// Como `mixAdjustment`, pero distingue por qué no habrá ajuste. nil si no hay nada que mostrar
+    /// (tempo igualado apagado, el deck suena sin igualar o no hay otra canción sonando).
+    func mixPreview(for deck: Deck) -> MixPreview? {
+        guard shouldMatchTempo?() == true else { return nil }
+        if deck.isTempoSynced { return .factor(deck.syncFactor) }
+        guard !deck.status.isSounding, deck.song != nil,
+              let playing = audio.decks.first(where: { $0 !== deck && $0.status == .playing }),
+              playing.song?.noCrossfade != true else { return nil }
+        guard let incoming = deck.song?.bpm, let outgoing = playing.song?.bpm else { return .missingBPM }
+        let a = outgoing * playing.rate, b = incoming * deck.naturalRate
+        let factor = Mixer.tempoSyncFactor(outgoing: a, incoming: b)
+        // Con factor 1 puede ser que ya coincidan o que estén fuera del límite.
+        if factor == 1, abs(Mixer.tempoSyncFactor(outgoing: a, incoming: b, limit: .infinity) - 1) > Mixer.tempoSyncLimit { return .outOfRange }
+        return .factor(factor)
     }
 
     /// Factor de velocidad que el tempo igualado aplica a este deck, o el que le va a aplicar cuando entre.
