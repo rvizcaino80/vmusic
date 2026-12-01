@@ -81,10 +81,10 @@ struct ModernDeckView: View {
         .clipped()
         .frame(maxWidth: .infinity)
         // El deck que suena se distingue por el borde de su color. Mientras sale en la mezcla, ese borde
-        // lo dibuja `ArmingBorder`, que lo va deshaciendo.
+        // se apaga al ritmo del crossfade, igual que el contenido.
         .background(ModernCard(line: deck.status == .playing ? color : Ink.cardLine, lineWidth: deck.status == .playing ? 1.5 : 1))
-        // Justo antes de entrar, un trozo de ese borde gira cada vez más rápido hasta cerrarlo;
-        // al salir en la mezcla, al revés.
+        .overlay { FadingDeckBorder(deck: deck, color: color) }
+        // Justo antes de entrar, un trozo de ese borde gira cada vez más rápido hasta cerrarlo.
         .overlay { ArmingBorder(deck: deck, other: deck === model.audio.deckA ? model.audio.deckB : model.audio.deckA,
                                 mixer: model.mixer, color: color) }
         .animation(.easeInOut(duration: 0.3), value: deck.status)
@@ -236,31 +236,23 @@ private struct MixBadge: View {
 /// Fondo de avance del deck que suena: se llena de izquierda a derecha, muy tenue.
 /// Su borde coincide con el cursor de la onda: usa la misma escala (la canción entera) y el mismo
 /// margen que la onda tiene dentro de la tarjeta. Vista aparte: cambia con cada avance de la reproducción.
-/// Borde que gira en los cambios de deck, en los dos sentidos:
-///   - Entrada: en los últimos segundos antes de la mezcla, un trozo del borde gira alrededor de la
-///     tarjeta, cada vez más rápido y más largo, hasta cerrar el borde justo cuando el deck empieza a sonar.
-///   - Salida: durante la mezcla, el borde completo se va recortando en un trozo que gira, rápido al
-///     principio y cada vez más lento, hasta desaparecer cuando termina.
-/// Vista aparte: cambia 30 veces por segundo.
+/// Anticipo de la entrada del deck: en los últimos segundos antes de la mezcla, un trozo del borde gira
+/// alrededor de la tarjeta, cada vez más rápido y más largo, hasta cerrar el borde justo cuando el deck
+/// empieza a sonar. Vista aparte: cambia 30 veces por segundo.
 private struct ArmingBorder: View {
     let deck: Deck
     let other: Deck
     let mixer: Mixer
     let color: Color
-    /// Segundos de anticipo de la entrada.
-    static let window: Double = 2
-    /// Vueltas que da el trozo en cada animación.
+    /// Segundos de anticipo.
+    static let window: Double = 4
+    /// Vueltas que da el trozo.
     static let turns: Double = 3
 
     /// Cuánto borde se ve (0…1), dónde empieza (vueltas) y su opacidad; nil si no toca.
     private var spin: (fill: Double, phase: Double, opacity: Double)? {
-        if deck.status == .fading, let q = deck.fadeProgress {
-            // Salida: empieza entero y rápido, acaba corto y lento.
-            let rest = 1 - q
-            return (rest, Self.turns * (1 - rest * rest), min(1, rest / 0.15))
-        }
         if deck.status.isLoadedIdle, !mixer.autopause, let seconds = other.secondsUntilFade, seconds <= Self.window {
-            // Entrada: empieza corto y lento, acaba entero y rápido.
+            // Empieza corto y lento, acaba entero y rápido.
             let p = 1 - seconds / Self.window
             return (p, Self.turns * p * p, 1)
         }
@@ -282,6 +274,22 @@ private struct ArmingBorder: View {
             .shadow(color: color.opacity(0.6 * spin.fill), radius: 4 * spin.fill)
             .opacity(spin.opacity)
             .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Borde de color del deck que sale: se va apagando al ritmo del crossfade hasta dejar el borde gris.
+/// Vista aparte: el avance cambia 30 veces por segundo.
+private struct FadingDeckBorder: View {
+    let deck: Deck
+    let color: Color
+
+    var body: some View {
+        if deck.status == .fading {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(color, lineWidth: 1.5)
+                .opacity(1 - (deck.fadeProgress ?? 0))
+                .allowsHitTesting(false)
         }
     }
 }
