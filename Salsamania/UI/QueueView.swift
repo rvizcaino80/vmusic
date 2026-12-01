@@ -347,6 +347,7 @@ private struct QueueRow: View {
             return [
                 .action("Información de la canción") { model.panel = .edit(entry.song.id) },
                 .action("Mostrar en la biblioteca") { model.revealInLibrary(entry.song) },
+                .action("Compartir", enabled: SharedSong(song: entry.song) != nil) { model.shareSong(entry.song) },
                 .divider,
                 model.playlistMenu(songIDs: chosen),
             ]

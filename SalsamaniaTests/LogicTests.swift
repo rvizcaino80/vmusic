@@ -323,6 +323,24 @@ final class MixLogicTests: XCTestCase {
         XCTAssertNil(DownloadManager.playlistID(from: "https://music.youtube.com/watch?v=abcdefghijk&list=RDAMVMabcdefghijk"))
     }
 
+    func testSharedSongRoundTrip() throws {
+        let original = SharedSong(videoID: "abcdefghijk", title: "Una canción", artists: ["Uno", "Dos"], cantante: "Alguien", compositor: nil,
+                                  tags: ["salsa", "navidad"], start: 12.5, end: 200, speed: -3, noCrossfade: true, note: "Empieza suave")
+        XCTAssertEqual(try SharedSong.decode(original.encoded()), original)
+        XCTAssertEqual(original.fileName, "Una canción - Uno, Dos.salsamania")
+
+        // Con lo mínimo, el resto toma sus valores por defecto.
+        let minimal = try SharedSong.decode(Data(#"{"salsamania":1,"video":"abcdefghijk","titulo":"Sola"}"#.utf8))
+        XCTAssertEqual(minimal.artists, [])
+        XCTAssertEqual(minimal.speed, 0)
+        XCTAssertNil(minimal.start)
+
+        // Lo que no es una ficha, está incompleto o viene de una versión más nueva se rechaza.
+        XCTAssertThrowsError(try SharedSong.decode(Data(#"{"video":"abcdefghijk","titulo":"Sin marca"}"#.utf8)))
+        XCTAssertThrowsError(try SharedSong.decode(Data(#"{"salsamania":1,"video":"corto","titulo":"Mal vídeo"}"#.utf8)))
+        XCTAssertThrowsError(try SharedSong.decode(Data(#"{"salsamania":99,"video":"abcdefghijk","titulo":"Del futuro"}"#.utf8)))
+    }
+
     func testTempoSyncFactor() {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 100, incoming: 96), 100.0 / 96.0, accuracy: 0.0001)
         // Tempo detectado al doble: se compara con la mitad.

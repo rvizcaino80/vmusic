@@ -81,7 +81,28 @@ struct SalsamaniaApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var model: AppModel?
+    var model: AppModel? {
+        didSet {
+            // Archivos que se abrieron antes de que la biblioteca estuviera lista (doble clic con la app cerrada).
+            guard model != nil, !pendingFiles.isEmpty else { return }
+            let files = pendingFiles
+            pendingFiles = []
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in files.forEach { self?.model?.openSharedSong($0) } }
+        }
+    }
+    private var pendingFiles: [URL] = []
+
+    /// Doble clic en una canción compartida (.salsamania), o «Abrir con» desde Finder o Mensajes.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let shared = urls.filter { $0.pathExtension.lowercased() == SharedSong.fileExtension }
+        guard !shared.isEmpty else { return }
+        if let model {
+            // De una en una: cada canción pide su confirmación.
+            if let first = shared.first { model.openSharedSong(first) }
+        } else {
+            pendingFiles += shared
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

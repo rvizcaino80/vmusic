@@ -44,6 +44,18 @@ targets:
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSHumanReadableCopyright: Rogers Vizcaino
         NSPrincipalClass: NSApplication
+        # Canciones compartidas: doble clic en un .salsamania abre la app.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Canción de Salsamanía
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.rvizcaino80.salsamania.song]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.rvizcaino80.salsamania.song
+            UTTypeDescription: Canción de Salsamanía
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [salsamania]
         # Actualizaciones automáticas (Sparkle)
         SUFeedURL: https://github.com/rvizcaino80/vmusic/releases/latest/download/appcast.xml
         SUPublicEDKey: "Vk7ZERCs6loqxzO0oUK3eFh6B3/b5oXHAgJbzp4OYQs="

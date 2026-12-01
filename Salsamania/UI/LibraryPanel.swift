@@ -252,6 +252,7 @@ struct LibraryPanel: View {
                 .action("Info") { model.panel = .edit(song.id) },
                 .action("Editar marcas en la onda") { model.panel = .wave(song.id) },
                 .action("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([song.fileURL]) },
+                .action("Compartir", enabled: SharedSong(song: song) != nil) { model.shareSong(song) },
                 .divider,
                 .action("Eliminar") { confirmDelete(song) },
             ]

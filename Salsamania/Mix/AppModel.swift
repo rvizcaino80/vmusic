@@ -780,6 +780,11 @@ final class AppModel {
 
     /// Archivos de audio soltados desde Finder: se abren uno a uno en "Agregar MP3".
     func importDropped(_ urls: [URL]) -> Bool {
+        // Una canción compartida desde otra app de Salsamanía.
+        if let shared = urls.first(where: { $0.pathExtension.lowercased() == SharedSong.fileExtension }) {
+            openSharedSong(shared)
+            return true
+        }
         let audio = urls.filter { ["mp3", "m4a", "wav", "aif", "aiff", "flac"].contains($0.pathExtension.lowercased()) }
         guard !audio.isEmpty else { return false }
         pendingImports.append(contentsOf: audio)

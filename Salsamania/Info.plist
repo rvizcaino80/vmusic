@@ -6,6 +6,21 @@
 	<string>es</string>
 	<key>CFBundleDisplayName</key>
 	<string>Salsamanía</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Canción de Salsamanía</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.rvizcaino80.salsamania.song</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
@@ -42,5 +57,25 @@
 	<string>https://github.com/rvizcaino80/vmusic/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>Vk7ZERCs6loqxzO0oUK3eFh6B3/b5oXHAgJbzp4OYQs=</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Canción de Salsamanía</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.rvizcaino80.salsamania.song</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>salsamania</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

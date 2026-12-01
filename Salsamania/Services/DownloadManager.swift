@@ -12,6 +12,16 @@ struct DownloadRequest {
     var coverURL: URL?
     /// Playlist a la que se agrega la canción al terminar de descargarse.
     var playlist: PlaylistTarget? = nil
+    /// Ajustes que llegan con una canción compartida y se aplican en cuanto queda guardada.
+    var extras: SongExtras? = nil
+}
+
+/// Trabajo hecho sobre una canción que viaja con ella al compartirla.
+struct SongExtras {
+    var start: Double?
+    var end: Double?
+    var speed = 0
+    var noCrossfade = false
 }
 
 /// Playlist de destino de una descarga y el orden original de la lista de YouTube (identificadores de video).
@@ -154,6 +164,15 @@ final class DownloadManager {
                                                  cantante: request.cantante, compositor: request.compositor, note: request.note,
                                                  artistIDs: request.artistIDs, tagIDs: request.tagIDs)
                 saved = true
+                if let extras = request.extras {
+                    // Las marcas no pueden quedar fuera de lo que dura el archivo descargado.
+                    let limit = Double(duration)
+                    let start = extras.start.flatMap { $0 < limit ? $0 : nil }
+                    let end = extras.end.flatMap { $0 <= limit && $0 > (start ?? 0) ? $0 : nil }
+                    if start != nil || end != nil { try? model.db.updateMarkers(id: id, start: start, end: end) }
+                    if extras.speed != 0 { try? model.db.saveSpeed(id: id, speed: extras.speed) }
+                    if extras.noCrossfade { try? model.db.setNoCrossfade(id: id, value: true) }
+                }
                 if let target = request.playlist { addToPlaylist(songID: id, videoID: request.videoID, target: target) }
                 var cover: (data: Data, ext: String)?
                 if let coverURL = request.coverURL { cover = await CoverResolver.fetch(coverURL) }
