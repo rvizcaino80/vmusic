@@ -77,6 +77,16 @@ private struct ContinuousView: View {
                 HelpIcon(text: "Modo exclusivo: una canción solo entra si todas sus etiquetas suenan en este ambiente. Por ejemplo, si «salsa» tiene canciones por tanda y «salsa romántica» está en 0, no sonarán las que tengan las dos. Sin él, basta con que tenga una de las etiquetas del ambiente.")
                 Spacer()
             }
+            let excludedCount = model.library.songs.filter { ambience.excludes($0.id) }.count
+            if excludedCount > 0 {
+                HStack(spacing: 6) {
+                    Text(excludedCount == 1 ? "1 canción excluida de este ambiente" : "\(excludedCount) canciones excluidas de este ambiente")
+                        .foregroundStyle(.secondary)
+                    HelpIcon(text: "Se excluyen desde la Info de cada canción, en «No sonar en estos ambientes».")
+                    Button("Volver a incluirlas") { includeAll(ambience) }
+                    Spacer()
+                }
+            }
             if tags.isEmpty {
                 Text("Todavía no hay etiquetas.").foregroundStyle(.secondary)
             } else if total == 0 {
@@ -131,6 +141,13 @@ private struct ContinuousView: View {
     private func rename(_ ambience: Ambience) {
         model.prompt(title: "Renombrar ambiente", placeholder: "Nombre", initial: ambience.name, confirm: "Renombrar") { name in
             continuous.rename(ambience.id, to: name)
+        }
+    }
+
+    private func includeAll(_ ambience: Ambience) {
+        model.confirm(title: "¿Volver a incluir las canciones excluidas de «\(ambience.name)»?",
+                      message: "El ambiente podrá elegirlas otra vez.", confirm: "Volver a incluirlas") {
+            continuous.clearExcluded(in: ambience.id)
         }
     }
 

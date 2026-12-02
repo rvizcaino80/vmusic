@@ -80,6 +80,10 @@ struct Ambience: Identifiable, Codable, Equatable {
     /// no trae las que también son «salsa romántica» si esa está en 0. Opcional para leer los ambientes guardados.
     var onlyItsTags: Bool?
     var exclusive: Bool { onlyItsTags ?? false }
+    /// Canciones que este ambiente nunca elige (se marcan en la Info de cada canción). Opcional para leer los ambientes guardados.
+    var excludedSongs: Set<Int64>?
+
+    func excludes(_ songID: Int64) -> Bool { excludedSongs?.contains(songID) ?? false }
 
     static let maxWeight = 10
 
@@ -158,6 +162,21 @@ final class ContinuousPlay {
         change(id) { $0.onlyItsTags = value }
     }
 
+    /// Excluye o vuelve a incluir una canción en un ambiente.
+    func setExcluded(_ excluded: Bool, song songID: Int64, in id: String) {
+        guard ambiences.first(where: { $0.id == id })?.excludes(songID) != excluded else { return }
+        change(id) { ambience in
+            var songs = ambience.excludedSongs ?? []
+            if excluded { songs.insert(songID) } else { songs.remove(songID) }
+            ambience.excludedSongs = songs
+        }
+    }
+
+    /// Vuelve a incluir todas las canciones excluidas de un ambiente.
+    func clearExcluded(in id: String) {
+        change(id) { $0.excludedSongs = nil }
+    }
+
     func setWeight(_ value: Int, for tagID: Int64, in id: String) {
         change(id) { $0.weights[String(tagID)] = min(Ambience.maxWeight, max(0, value)) }
     }
@@ -172,9 +191,10 @@ final class ContinuousPlay {
     @discardableResult
     func duplicate(_ id: String, name: String, fixed: [Int64: Int]) -> String {
         let source = ambiences.first { $0.id == id } ?? active
-        let copy = Ambience(name: name.trimmed.isEmpty ? "\(source.name) (copia)" : name.trimmed,
+        var copy = Ambience(name: name.trimmed.isEmpty ? "\(source.name) (copia)" : name.trimmed,
                             weights: Dictionary(uniqueKeysWithValues: fixed.map { (String($0.key), $0.value) }),
                             runLength: source.runLength, includesNewTags: false)
+        copy.excludedSongs = source.excludedSongs
         ambiences.append(copy)
         return copy.id
     }

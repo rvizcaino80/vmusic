@@ -230,6 +230,8 @@ struct EditPanel: View {
     @State private var tags: Set<Int64> = []
     @State private var zoom = 0.0
     @State private var noCrossfade = false
+    /// Ambientes que no eligen esta canción.
+    @State private var excludedIn: Set<String> = []
     @State private var coverURL = ""
     @State private var pendingCover: (data: Data, ext: String)?
     @State private var previewImage: NSImage?
@@ -275,6 +277,19 @@ struct EditPanel: View {
                         Toggle("Terminar sin crossfade", isOn: $noCrossfade)
                             .toggleStyle(CheckToggleStyle())
                             .helpTip("La canción suena hasta su final y la siguiente entra justo después, sin mezclarse con ella. «Mezclar ahora» sigue usando el crossfade.")
+                    }
+                    Section {
+                        ForEach(model.continuous.ambiences) { ambience in
+                            Toggle(ambience.name, isOn: Binding(
+                                get: { excludedIn.contains(ambience.id) },
+                                set: { if $0 { excludedIn.insert(ambience.id) } else { excludedIn.remove(ambience.id) } }))
+                                .toggleStyle(CheckToggleStyle())
+                        }
+                    } header: {
+                        HStack(spacing: 6) {
+                            Text("No sonar en estos ambientes")
+                            HelpIcon(text: "Los ambientes marcados no eligen esta canción en la música continua ni en la Autosesión. Puedes seguir poniéndola a mano.")
+                        }
                     }
                     Section {
                         LabeledContent("Tempo y tonalidad") {
@@ -334,6 +349,7 @@ struct EditPanel: View {
         tags = Set(song.tags.map(\.id)).subtracting([Tag.recentID])
         zoom = song.coverZoom
         noCrossfade = song.noCrossfade
+        excludedIn = Set(model.continuous.ambiences.filter { $0.excludes(song.id) }.map(\.id))
         previewImage = CoverStore.shared.image(ytid: song.ytid)
     }
 
@@ -377,6 +393,9 @@ struct EditPanel: View {
                                     artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags))
             try model.db.setCoverZoom(id: song.id, zoom: zoom)
             try model.db.setNoCrossfade(id: song.id, value: noCrossfade)
+            for ambience in model.continuous.ambiences {
+                model.continuous.setExcluded(excludedIn.contains(ambience.id), song: song.id, in: ambience.id)
+            }
             if let cover = pendingCover { CoverStore.shared.save(data: cover.data, ytid: song.ytid, ext: cover.ext) }
             model.songChanged(song.id)
             // Las etiquetas ID3 no se reescriben mientras la canción está cargada en un deck.

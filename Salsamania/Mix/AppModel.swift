@@ -631,7 +631,7 @@ final class AppModel {
         let weights = weights(of: ambience)
         let inUse = Set(audio.decks.compactMap { $0.song?.id }).union(mixer.queue.map(\.song.id))
         let eligible = library.songs.filter {
-            !inUse.contains($0.id) && !library.missingFiles.contains($0.id) && fits($0, exclusive: ambience.exclusive, weights: weights)
+            !inUse.contains($0.id) && !ambience.excludes($0.id) && !library.missingFiles.contains($0.id) && fits($0, exclusive: ambience.exclusive, weights: weights)
         }
 
         // La primera tanda sigue con la etiqueta de lo que suena, si esa etiqueta tiene peso.
@@ -664,7 +664,7 @@ final class AppModel {
         // Se comprueba antes de preguntar: no tiene sentido vaciar todo si el ambiente no puede poner nada.
         let weights = weights(of: ambience)
         let hasSongs = library.songs.contains { song in
-            !library.missingFiles.contains(song.id) && song.tags.contains { (weights[$0.id] ?? 0) > 0 }
+            !ambience.excludes(song.id) && !library.missingFiles.contains(song.id) && song.tags.contains { (weights[$0.id] ?? 0) > 0 }
                 && fits(song, exclusive: ambience.exclusive, weights: weights)
         }
         guard hasSongs else {
