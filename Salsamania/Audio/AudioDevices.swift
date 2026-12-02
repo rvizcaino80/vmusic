@@ -65,6 +65,7 @@ final class OutputEngine {
         _ = engine.mainMixerNode
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self else { return }
+            AudioLog.write("Motor de audio: cambio de configuración · salida \(AudioLog.describe(self.engine.outputNode.outputFormat(forBus: 0)))")
             self.start()
             self.onReconfigured?()
         }
@@ -89,6 +90,7 @@ final class OutputEngine {
         }
         deviceID = applied
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
+        AudioLog.write("Motor de audio: salida \(applied.map(String.init) ?? "predeterminada") · \(AudioLog.describe(engine.outputNode.outputFormat(forBus: 0)))")
         start()
         if wasRunning { onReconfigured?() }
     }

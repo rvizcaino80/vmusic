@@ -62,6 +62,9 @@ final class Deck {
     @ObservationIgnored private var syncGlideFrom = 1.0
     @ObservationIgnored private var syncGlideDuration = 8.0
     @ObservationIgnored private var syncGlideStart: Date?
+    /// Medición de la velocidad real de reproducción para el registro de diagnóstico (`AudioLog`).
+    @ObservationIgnored private var speedCheck: (start: Date, frame: AVAudioFramePosition, rate: Double)?
+    @ObservationIgnored private var speedChecked = false
 
     init(name: String, engine: AVAudioEngine, settings: AppSettings) {
         self.name = name
@@ -157,6 +160,7 @@ final class Deck {
             engine.disconnectNodeOutput(player)
             engine.connect(player, to: inputMixer, format: format)
             connectedFormat = format
+            AudioLog.write("Deck \(name): reconectado al formato \(AudioLog.describe(format))")
         }
         duration = Double(file.length) / format.sampleRate
         heldFrame = frame(for: startMark)
@@ -166,7 +170,10 @@ final class Deck {
         baseVolume = 1
         applyVolume()
         applyRate()
+        speedCheck = nil
+        speedChecked = false
         status = .ready
+        AudioLog.write("Deck \(name): cargada \(diagnostics())")
         onLoaded?()
 
         let manualEnd = hasManualEnd
@@ -237,6 +244,7 @@ final class Deck {
         player.stop()
         segmentStart = frame
         heldFrame = frame
+        speedCheck = nil
         let count = file.length - frame
         guard count > 0 else { return }
         player.scheduleSegment(file, startingFrame: frame, frameCount: AVAudioFrameCount(count), at: nil)
@@ -260,6 +268,7 @@ final class Deck {
         schedule(from: heldFrame)
         player.play()
         status = .playing
+        AudioLog.write("Deck \(name): reproduce \(diagnostics())")
         if !countedPlay {
             countedPlay = true
             onFirstPlay?(song)
@@ -337,6 +346,8 @@ final class Deck {
         }
         schedule(from: frame(for: position))
         player.play()
+        speedChecked = false
+        AudioLog.write("Deck \(name): retoma tras reinicio del motor \(diagnostics())")
     }
 
     // MARK: - Velocidad y volumen
@@ -359,6 +370,7 @@ final class Deck {
 
     func applyRate() {
         let r = rate
+        if Float(r) != timePitch.rate { speedCheck = nil }
         timePitch.rate = Float(r)
         timePitch.bypass = abs(r - 1) < 0.001
     }
@@ -423,6 +435,7 @@ final class Deck {
             }
             applyRate()
         }
+        checkRealSpeed(file: file)
         let crossfade = crossfadeLength
         let r = rate
 
@@ -455,5 +468,36 @@ final class Deck {
             onFinished?(song)
             unload(notify: true)
         }
+    }
+
+    // MARK: - Diagnóstico
+
+    /// Estado de formatos y velocidad para el registro.
+    private func diagnostics() -> String {
+        let song = song.map { "#\($0.id) \"\($0.name)\" (\($0.fileURL.lastPathComponent))" } ?? "—"
+        let mixerIn = engine.outputConnectionPoints(for: player, outputBus: 0).first.map { inputMixer.inputFormat(forBus: $0.bus) }
+        return "\(song) · archivo \(AudioLog.describe(file?.fileFormat)) · lectura \(AudioLog.describe(file?.processingFormat))"
+            + " · reproductor \(AudioLog.describe(player.outputFormat(forBus: 0))) · entrada mezclador \(AudioLog.describe(mixerIn))"
+            + " · salida dispositivo \(AudioLog.describe(engine.outputNode.outputFormat(forBus: 0)))"
+            + " · velocidad \(String(format: "%.3f", rate)) (pitch \(String(format: "%.3f", timePitch.rate))\(timePitch.bypass ? ", sin efecto" : ""))"
+    }
+
+    /// Tras unos segundos sonando a velocidad estable, compara cuánto avanzó el archivo con lo esperado.
+    /// Si una canción suena más aguda/rápida por un problema de formato, aquí sale un cociente distinto de 1.
+    private func checkRealSpeed(file: AVAudioFile) {
+        guard status == .playing, !speedChecked, syncGlideStart == nil, player.isPlaying else { return }
+        let frame = currentFrame()
+        guard let check = speedCheck, check.rate == rate else {
+            speedCheck = (Date(), frame, rate)
+            return
+        }
+        let elapsed = Date().timeIntervalSince(check.start)
+        guard elapsed >= 8 else { return }
+        speedChecked = true
+        let advanced = Double(frame - check.frame) / file.processingFormat.sampleRate
+        let ratio = advanced / elapsed / check.rate
+        let verdict = abs(ratio - 1) > 0.03 ? "ANÓMALA" : "normal"
+        AudioLog.write("Deck \(name): velocidad real \(verdict) · avanzó \(String(format: "%.2f", advanced)) s de audio en \(String(format: "%.2f", elapsed)) s"
+            + " · cociente \(String(format: "%.3f", ratio)) (1 = correcto) · \(diagnostics())")
     }
 }
