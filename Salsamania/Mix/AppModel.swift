@@ -116,6 +116,18 @@ final class AppModel {
     var sessionName: String = UserDefaults.standard.string(forKey: "session.name") ?? "" {
         didSet { UserDefaults.standard.set(sessionName, forKey: "session.name") }
     }
+    /// Biblioteca fijada: agregar canciones a la cola o a un deck no la cierra; solo se cierra a mano
+    /// (clic fuera, Esc o la barra lateral). Por defecto no está fijada. Se conserva al cerrar la app.
+    var libraryPinned: Bool = UserDefaults.standard.bool(forKey: "library.pinned") {
+        didSet { UserDefaults.standard.set(libraryPinned, forKey: "library.pinned") }
+    }
+
+    /// Cierra el panel tras agregar música (a la cola o a un deck), salvo que sea la biblioteca fijada.
+    func closePanelAfterAdding() {
+        if panel == .library && libraryPinned { return }
+        panel = nil
+    }
+
     /// Estilo de los títulos (mayúscula inicial y nombres propios) y canciones que no lo siguen.
     let titleStyle = TitleStyle()
     @ObservationIgnored private var titleRefreshScheduled = false
@@ -690,7 +702,7 @@ final class AppModel {
             }
             self.mixer.playNow(songs, auto: true)
             self.showToast("Autosesión: ambiente «\(ambience.name)»")
-            self.panel = nil
+            self.closePanelAfterAdding()
         }
     }
 
@@ -729,7 +741,7 @@ final class AppModel {
                 self.mixer.add(songs, mode: .append)
                 let seconds = songs.reduce(0.0) { $0 + SetBuilder.playSeconds($1) }
                 self.showToast("Nueva sesión con \(songs.count) canciones, \(SetBuilder.describe(seconds: seconds))")
-                self.panel = nil
+                self.closePanelAfterAdding()
             }
         }
     }

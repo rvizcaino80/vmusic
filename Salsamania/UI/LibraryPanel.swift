@@ -103,8 +103,8 @@ struct LibraryPanel: View {
         // ⌥ clic: ignora las marcas y la canción suena completa.
         model.mixer.add(chosen, mode: mode, ignoreMarks: NSEvent.modifierFlags.contains(.option))
         selection = []
-        // Tras agregar a la cola, el panel se cierra para volver a la mezcla.
-        model.panel = nil
+        // Tras agregar a la cola, el panel se cierra para volver a la mezcla (salvo con la biblioteca fijada).
+        model.closePanelAfterAdding()
     }
 
     private func actions(_ songs: [Song]) -> some View {
@@ -122,6 +122,7 @@ struct LibraryPanel: View {
                         editButtons(songs)
                         Spacer(minLength: 0)
                         selectButtons(songs)
+                        PinButton(pinned: Bindable(model).libraryPinned)
                     }
                 }
             } else {
@@ -133,6 +134,7 @@ struct LibraryPanel: View {
                     Spacer()
                     summaryText(songs)
                     selectButtons(songs)
+                    PinButton(pinned: Bindable(model).libraryPinned)
                 }
             }
         }
@@ -164,7 +166,7 @@ struct LibraryPanel: View {
                     let chosen = none ? songs : selected(songs)
                     model.mixer.add(chosen, mode: .random)
                     selection = []
-                    model.panel = nil
+                    model.closePanelAfterAdding()
                 } label: { GroupLabel("Aleatorio") }
                 .disabled(busy || (none ? songs.count : selection.count) < 2)
                 .tip("Baraja y pone primero las menos reproducidas")
@@ -318,11 +320,11 @@ struct LibraryPanel: View {
         var entries: [MenuEntry] = [
             .action("Agregar al comienzo de la cola") {
                 model.mixer.add(chosen, mode: .prepend)
-                model.panel = nil
+                model.closePanelAfterAdding()
             },
             .action("Agregar al final de la cola") {
                 model.mixer.add(chosen, mode: .append)
-                model.panel = nil
+                model.closePanelAfterAdding()
             },
             model.playlistMenu(songIDs: chosen.map(\.id)),
         ]
@@ -332,8 +334,8 @@ struct LibraryPanel: View {
         if chosen.count == 1, let song = chosen.first {
             entries += [
                 .divider,
-                .action("Cargar en deck A", enabled: model.mixer.canLoad(into: model.audio.deckA)) { model.mixer.load(song, into: model.audio.deckA) },
-                .action("Cargar en deck B", enabled: model.mixer.canLoad(into: model.audio.deckB)) { model.mixer.load(song, into: model.audio.deckB) },
+                .action("Cargar en deck A", enabled: model.mixer.canLoad(into: model.audio.deckA)) { model.mixer.load(song, into: model.audio.deckA); model.closePanelAfterAdding() },
+                .action("Cargar en deck B", enabled: model.mixer.canLoad(into: model.audio.deckB)) { model.mixer.load(song, into: model.audio.deckB); model.closePanelAfterAdding() },
                 .divider,
                 .action("Info") { model.panel = .edit(song.id) },
                 .action("Editar marcas en la onda") { model.panel = .wave(song.id) },
@@ -670,6 +672,8 @@ struct DeckLoadButtons: View {
         let enabled = model.mixer.canLoad(into: deck)
         return Button {
             model.mixer.load(song, into: deck)
+            // Al cargar en un deck se cierra el panel para ver el deck (salvo con la biblioteca fijada).
+            model.closePanelAfterAdding()
         } label: {
             HStack(spacing: 4) {
                 Image("IconLoad").resizable().frame(width: 16, height: 16)
@@ -681,5 +685,33 @@ struct DeckLoadButtons: View {
         }
         .disabled(!enabled)
         .accessibilityLabel("Cargar \(song.name) en el deck \(deck.name)")
+    }
+}
+
+/// Chincheta para fijar la biblioteca. Suelta queda de lado; al fijarla gira a vertical y se clava.
+struct PinButton: View {
+    @Binding var pinned: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.55)) { pinned.toggle() }
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .font(.system(size: 15, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                // De lado (45°) cuando está suelta; vertical y un poco hundida cuando está fijada.
+                .rotationEffect(.degrees(pinned ? 0 : 45))
+                .offset(y: pinned ? 1 : -1)
+                .scaleEffect(pinned ? 1 : 0.92)
+                .foregroundStyle(pinned ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(hovering ? 0.25 : 0.45)))
+                .frame(width: 28, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(pinned ? "Desfijar biblioteca" : "Fijar biblioteca")
+        .tip(pinned ? "Biblioteca fijada: no se cierra al agregar canciones. Clic para soltarla"
+                    : "Fijar la biblioteca para que no se cierre al agregar canciones")
     }
 }
