@@ -186,24 +186,29 @@ struct ArtistsEditor: View {
 struct TagPicker: View {
     @Binding var selection: Set<Int64>
     let model: AppModel
+    /// Etiquetas que se muestran; si es nil, todas las que se pueden asignar.
+    var tags: [Tag]? = nil
+    /// Para quitar: las elegidas van en rojo y con una X.
+    var removing = false
 
     var body: some View {
-        // Etiquetas como "chips": las elegidas se rellenan con el color del tema.
+        // Etiquetas como "chips": las elegidas se rellenan con el color del tema (rojo si se van a quitar).
+        let fill = removing ? AnyShapeStyle(Ink.danger) : AnyShapeStyle(.tint)
         FlowLayout(spacing: 8) {
-            ForEach(model.library.assignableTags) { tag in
+            ForEach(tags ?? model.library.assignableTags) { tag in
                 let isOn = selection.contains(tag.id)
                 Button {
                     if isOn { selection.remove(tag.id) } else { selection.insert(tag.id) }
                 } label: {
                     HStack(spacing: 5) {
-                        if isOn { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
+                        if isOn { Image(systemName: removing ? "xmark" : "checkmark").font(.system(size: 10, weight: .bold)) }
                         Text(tag.name).font(.gl(.body).weight(isOn ? .semibold : .regular)).lineLimit(1)
                     }
                     .foregroundStyle(isOn ? Ink.onAccent : Ink.gray(0.15))
                     .padding(.horizontal, 12)
                     .frame(height: 28)
-                    .background(Capsule().fill(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(1))))
-                    .overlay(Capsule().strokeBorder(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.gray(0.70)), lineWidth: 1))
+                    .background(Capsule().fill(isOn ? fill : AnyShapeStyle(Ink.gray(1))))
+                    .overlay(Capsule().strokeBorder(isOn ? fill : AnyShapeStyle(Ink.gray(0.70)), lineWidth: 1))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

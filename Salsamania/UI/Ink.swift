@@ -41,5 +41,7 @@ enum Ink {
 
     /// Avisos y confirmaciones dentro de los paneles.
     static var warning: Color { panelDark ? Color(hex: 0xfbbf24) : Color(hex: 0xb45309) }
+    /// Lo que se va a quitar o borrar.
+    static var danger: Color { panelDark ? Color(hex: 0xef4444) : Color(hex: 0xdc2626) }
     static var success: Color { panelDark ? Color(hex: 0x4ade80) : Color(hex: 0x15803d) }
 }

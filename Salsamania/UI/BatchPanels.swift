@@ -17,13 +17,29 @@ struct BatchEditPanel: View {
 
     var body: some View {
         let songs = songs
+        let allTags = model.library.assignableTags
+        // Agregar: las que no tienen todas las canciones. Quitar: las que tiene al menos una.
+        let toAdd = allTags.filter { tag in !songs.allSatisfy { $0.tags.contains { $0.id == tag.id } } }
+        let toRemove = allTags.filter { tag in songs.contains { $0.tags.contains { $0.id == tag.id } } }
         VStack(alignment: .leading, spacing: 12) {
             PanelHeader(title: "Editar \(songs.count) canciones")
             Text(songs.prefix(4).map(\.name).joined(separator: ", ") + (songs.count > 4 ? " y \(songs.count - 4) más" : ""))
                 .foregroundStyle(.secondary).lineLimit(2)
             Form {
-                Section("Agregar etiquetas") { TagPicker(selection: $addTags, model: model) }
-                Section("Quitar etiquetas") { TagPicker(selection: $removeTags, model: model) }
+                Section("Agregar etiquetas") {
+                    if toAdd.isEmpty {
+                        Text("Todas las canciones tienen ya todas las etiquetas.").foregroundStyle(.secondary)
+                    } else {
+                        TagPicker(selection: $addTags, model: model, tags: toAdd)
+                    }
+                }
+                Section("Quitar etiquetas") {
+                    if toRemove.isEmpty {
+                        Text("Ninguna canción tiene etiquetas.").foregroundStyle(.secondary)
+                    } else {
+                        TagPicker(selection: $removeTags, model: model, tags: toRemove, removing: true)
+                    }
+                }
                 Section("Artistas") {
                     ArtistsEditor(artists: $artists, model: model)
                     Toggle("Reemplazar los artistas actuales (si no, se agregan)", isOn: $replaceArtists)
