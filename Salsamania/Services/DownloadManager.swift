@@ -251,7 +251,10 @@ final class DownloadManager {
 
         var args = ["--no-playlist"]
         if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
-        args += ["-f", "bestaudio/best", "-o", work.appendingPathComponent("%(id)s.%(ext)s").path, "--rm-cache-dir", "-i",
+        // Caché propia y vacía en cada descarga: con una compartida y `--rm-cache-dir`, dos descargas
+        // simultáneas intentaban borrarla a la vez y una de ellas fallaba.
+        args += ["-f", "bestaudio/best", "-o", work.appendingPathComponent("%(id)s.%(ext)s").path,
+                 "--cache-dir", work.appendingPathComponent("cache").path, "-i",
                  "--ffmpeg-location", ffmpeg.deletingLastPathComponent().path, "https://www.youtube.com/watch?v=\(videoID)"]
         let result = try await Tools.run(ytdlp, args)
         guard let source = (try? fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?

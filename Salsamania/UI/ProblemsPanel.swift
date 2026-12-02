@@ -156,7 +156,7 @@ struct ProblemsPanel: View {
         case .notFound:
             Text("Sin resultado: pega un enlace").foregroundStyle(Ink.warning)
         case .failed(let message):
-            Text("Falló la búsqueda: \(message)").foregroundStyle(.red).lineLimit(1)
+            Text("Falló la búsqueda: \(message)").foregroundStyle(.red).lineLimit(1).help(message)
         case .queued:
             Text("En cola…").foregroundStyle(Ink.gray(0.5))
         case .replacing:
@@ -165,7 +165,7 @@ struct ProblemsPanel: View {
                 Text("Descargando…").foregroundStyle(Ink.gray(0.5))
             }
         case .replaceFailed(_, let message):
-            Text("No se pudo reemplazar: \(message)").foregroundStyle(.red).lineLimit(2)
+            Text("No se pudo reemplazar: \(message)").foregroundStyle(.red).lineLimit(2).help(message)
         }
     }
 
