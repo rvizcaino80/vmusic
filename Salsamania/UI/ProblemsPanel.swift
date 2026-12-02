@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Solución de problemas: canciones cuyo archivo de audio no existe, canciones sin ninguna etiqueta
-/// y títulos que no siguen el estilo de mayúsculas.
+/// Solución de problemas: canciones cuyo archivo de audio no existe, canciones que vienen de Apple Music,
+/// canciones sin ninguna etiqueta y títulos que no siguen el estilo de mayúsculas.
 struct ProblemsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var links: [Int64: String] = [:]
@@ -19,17 +19,18 @@ struct ProblemsPanel: View {
         let songs = missing
         let untagged = model.library.untagged
         let titles = model.titleStyle.issues
+        let apple = model.library.appleMusic
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Solución de problemas") {
                 Button("Comprobar de nuevo") { model.library.checkFiles() }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                        if songs.isEmpty && untagged.isEmpty && titles.isEmpty {
+                        if songs.isEmpty && apple.isEmpty && untagged.isEmpty && titles.isEmpty {
                             VStack(spacing: 10) {
                                 Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
                                 Text("Todo está en orden").font(.gl(.title3).weight(.semibold))
-                                Text("Todas las canciones tienen su archivo de audio, al menos una etiqueta y el título bien escrito.")
+                                Text("Todas las canciones tienen su archivo de audio de YouTube Music, al menos una etiqueta y el título bien escrito.")
                                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
                             }
                             .frame(maxWidth: .infinity)
@@ -42,11 +43,14 @@ struct ProblemsPanel: View {
                                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             ForEach(songs) { song in card(song) }
                         }
+                        if !apple.isEmpty {
+                            appleSection(apple).padding(.top, songs.isEmpty ? 0 : 12)
+                        }
                         if !untagged.isEmpty {
-                            untaggedSection(untagged).padding(.top, songs.isEmpty ? 0 : 12)
+                            untaggedSection(untagged).padding(.top, songs.isEmpty && apple.isEmpty ? 0 : 12)
                         }
                         if !titles.isEmpty {
-                            titlesSection(titles).padding(.top, songs.isEmpty && untagged.isEmpty ? 0 : 12)
+                            titlesSection(titles).padding(.top, songs.isEmpty && apple.isEmpty && untagged.isEmpty ? 0 : 12)
                         }
                         // Siempre disponible, aunque no queden títulos por corregir.
                         namesSection.padding(.top, 12)
@@ -56,6 +60,124 @@ struct ProblemsPanel: View {
         }
         .padding(20)
         .onAppear { for song in missing where song.ytid.count == 11 && links[song.id] == nil { links[song.id] = song.youtubeURL?.absoluteString ?? "" } }
+    }
+
+    // MARK: - Apple Music
+
+    @ViewBuilder private func appleSection(_ songs: [Song]) -> some View {
+        let replacer = model.appleMusic
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let ready = replacer.confidentIDs
+        let pending = replacer.pendingCount
+        HStack(alignment: .firstTextBaseline) {
+            Text(songs.count == 1 ? "1 canción viene de Apple Music" : "\(songs.count) canciones vienen de Apple Music")
+                .font(.gl(.title3).weight(.semibold))
+            Spacer()
+            if replacer.searching {
+                Button("Detener búsqueda") { replacer.stopSearch() }
+            } else if pending > 0 {
+                Button(pending == songs.count ? "Buscar todas en YouTube Music" : "Buscar las \(pending) restantes") { replacer.startSearch() }
+                    .helpTip("Busca cada canción en YouTube Music en segundo plano, de tres en tres. Puedes cerrar el panel y seguir usando la app.")
+            }
+            if replacer.busyCount > 0 {
+                Button("Cancelar cola") { replacer.cancelQueued() }
+            }
+            if !ready.isEmpty {
+                Button(ready.count == 1 ? "Reemplazar 1 encontrada" : "Reemplazar \(ready.count) encontradas") {
+                    model.confirm(title: "¿Reemplazar \(ready.count) canciones?",
+                                  message: "Se descarga la versión de YouTube Music de las que coinciden en título y artista. Conservan nombre, artistas, etiquetas, reproducciones, playlists y portada. El audio anterior va a la Papelera.",
+                                  confirm: "Reemplazar") { replacer.replace(ready) }
+                }
+                .buttonStyle(PanelButtonStyle(primary: true))
+            }
+        }
+        Text("Se descargaron de Apple Music con la versión anterior de la app. Busca su versión en YouTube Music y reemplázala: la canción conserva toda su información y solo cambia el audio. Revisa las dudosas antes: puedes escucharlas, pegar otro enlace o volver a buscar.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        LazyVStack(spacing: 0) {
+            ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
+                appleRow(song, replacer: replacer)
+                if index < songs.count - 1 { Rectangle().fill(Ink.gray(0.88)).frame(height: 1) }
+            }
+        }
+        .background(shape.fill(Ink.gray(1)))
+        .overlay(shape.strokeBorder(Ink.gray(0.80), lineWidth: 1))
+        .onAppear { replacer.prepare(songs) }
+        .onChange(of: songs.map(\.id)) { _, _ in replacer.prepare(songs) }
+    }
+
+    private func appleRow(_ song: Song, replacer: AppleMusicReplacer) -> some View {
+        let status = replacer.status(song.id)
+        let found = AppleMusicReplacer.candidate(status)
+        let busy: Bool = { if case .queued = status { return true }; if case .replacing = status { return true }; return status == .searching }()
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(song.name).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(0.12))
+                Text(song.artistsJoined.isEmpty ? "Sin artista" : song.artistsJoined).font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            appleStatus(status).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                if let found {
+                    ListenButton(videoID: found.id, title: found.title, model: model)
+                }
+                if !busy {
+                    Button("Enlace") { askAppleLink(song, replacer: replacer) }
+                        .tip("Pegar el enlace del vídeo correcto de YouTube Music o YouTube")
+                    Button { replacer.retry(song) } label: { Image(systemName: "arrow.clockwise") }
+                        .tip("Buscar de nuevo en YouTube Music").accessibilityLabel("Buscar de nuevo \(song.name)")
+                }
+                if found != nil, !busy {
+                    Button("Reemplazar") { replacer.replace([song.id]) }
+                        .tip("Descarga esta versión de YouTube Music y la usa como audio de la canción")
+                }
+            }
+            .frame(width: 290, alignment: .trailing)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    @ViewBuilder private func appleStatus(_ status: AppleMusicReplacer.Status) -> some View {
+        switch status {
+        case .pending:
+            Text("Sin buscar").foregroundStyle(Ink.gray(0.5))
+        case .searching:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Buscando…").foregroundStyle(Ink.gray(0.5))
+            }
+        case .found(let found):
+            VStack(alignment: .leading, spacing: 1) {
+                Text(found.confident ? "Encontrada" : "Dudosa: revisa").font(.gl(.callout).weight(.medium))
+                    .foregroundStyle(found.confident ? Ink.success : Ink.warning)
+                Text(found.author.isEmpty ? found.title : "\(found.title) · \(found.author)").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+            }
+            .lineLimit(1)
+        case .notFound:
+            Text("Sin resultado: pega un enlace").foregroundStyle(Ink.warning)
+        case .failed(let message):
+            Text("Falló la búsqueda: \(message)").foregroundStyle(.red).lineLimit(1)
+        case .queued:
+            Text("En cola…").foregroundStyle(Ink.gray(0.5))
+        case .replacing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Descargando…").foregroundStyle(Ink.gray(0.5))
+            }
+        case .replaceFailed(_, let message):
+            Text("No se pudo reemplazar: \(message)").foregroundStyle(.red).lineLimit(2)
+        }
+    }
+
+    private func askAppleLink(_ song: Song, replacer: AppleMusicReplacer) {
+        model.prompt(title: "Enlace de «\(song.name)»", message: "Pega el enlace del vídeo correcto de YouTube Music o YouTube.",
+                     placeholder: "https://music.youtube.com/watch?v=…", initial: "", confirm: "Usar este") { text in
+            guard let id = Metadata.videoID(from: text) else {
+                model.showToast("Ese enlace no es de un vídeo de YouTube", error: true)
+                return
+            }
+            replacer.setVideo(id, for: song)
+        }
     }
 
     // MARK: - Sin etiquetas

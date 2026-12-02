@@ -277,6 +277,13 @@ final class Database {
         return newID
     }
 
+    /// Cambia el origen del audio de una canción (nuevo identificador de vídeo y duración), con las marcas
+    /// ya ajustadas a ese audio. Lo demás (nombre, artistas, etiquetas, reproducciones) no cambia.
+    func replaceSource(id: Int64, ytid: String, duration: Int, start: Double?, end: Double?) throws {
+        try db.execute("UPDATE Songs SET ytid = ?, duration = ?, duration_original = ?, start = ?, end = ?, updatedAt = ? WHERE id = ?",
+                       [ytid, duration, Song.format(seconds: Double(duration)), start, end, SQLDate.string(), id])
+    }
+
     func updateMarkers(id: Int64, start: Double?, end: Double?) throws {
         try db.execute("UPDATE Songs SET start = ?, end = ?, updatedAt = ? WHERE id = ?", [start, end, SQLDate.string(), id])
     }

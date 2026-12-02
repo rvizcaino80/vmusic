@@ -135,6 +135,8 @@ final class AppModel {
     let streamPreview = StreamPreview()
     /// Lista que se está importando (nil si no hay ninguna abierta). Sigue viva con el panel cerrado.
     var listImport: ListImportSession?
+    /// Cambio de las canciones de Apple Music por su versión de YouTube Music (Solución de problemas).
+    let appleMusic = AppleMusicReplacer()
     /// Canción que la biblioteca debe seleccionar y dejar a la vista al abrirse (nil si no hay ninguna pendiente).
     var libraryReveal: Int64?
     /// Música continua: ajustes y tanda en curso.
@@ -176,6 +178,7 @@ final class AppModel {
         downloads = DownloadManager()
         downloads.model = self
         analyzer.model = self
+        appleMusic.model = self
         mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
 
         mixer.onFinished = { [weak self] song in

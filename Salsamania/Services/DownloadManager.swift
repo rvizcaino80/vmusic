@@ -395,6 +395,54 @@ final class DownloadManager {
         model?.library.checkFiles()
     }
 
+    // MARK: - Cambiar canciones de Apple Music por YouTube Music
+
+    /// Sustituye el audio de una canción de Apple Music por el de un vídeo de YouTube Music. La canción
+    /// conserva su información (nombre, artistas, etiquetas, reproducciones, playlists, portada) y pasa a
+    /// identificarse por ese vídeo. El MP3 anterior va a la Papelera.
+    @MainActor func replaceWithYouTube(_ song: Song, videoID: String) async throws {
+        guard let model else { throw ToolError(message: "La app no está lista") }
+        if let other = try model.db.songID(ytid: videoID), other != song.id {
+            let name = model.library.song(other)?.name ?? "otra canción"
+            throw ToolError(message: "Ese vídeo ya está en la biblioteca como «\(name)»")
+        }
+        let fm = FileManager.default
+        let oldFile = song.fileURL
+        let dest = try await Self.download(videoID: videoID, folder: song.folder)
+        guard let duration = Tools.audioDuration(dest) else {
+            try? fm.removeItem(at: dest)
+            throw ToolError(message: "No se pudo leer la duración del mp3")
+        }
+        // Las marcas no pueden quedar fuera de lo que dura el audio nuevo.
+        let limit = Double(duration)
+        let start = song.start.flatMap { $0 < limit ? $0 : nil }
+        let end = song.end.flatMap { $0 <= limit && $0 > (start ?? 0) ? $0 : nil }
+        do {
+            try model.db.replaceSource(id: song.id, ytid: videoID, duration: duration, start: start, end: end)
+        } catch {
+            try? fm.removeItem(at: dest)
+            throw error
+        }
+        // Se conserva la portada que tenía; si no tenía, se usa la de YouTube Music.
+        if let oldCover = CoverStore.shared.url(ytid: song.ytid), let data = try? Data(contentsOf: oldCover) {
+            CoverStore.shared.save(data: data, ytid: videoID, ext: oldCover.pathExtension)
+            CoverStore.shared.remove(ytid: song.ytid)
+        } else if let cover = await CoverResolver.youtubeMusic(videoID: videoID) {
+            CoverStore.shared.save(data: cover.data, ytid: videoID, ext: cover.ext)
+        }
+        try? fm.removeItem(at: Paths.peaks.appendingPathComponent("\(song.ytid).bin"))
+        if fm.fileExists(atPath: oldFile.path) { try? fm.trashItem(at: oldFile, resultingItemURL: nil) }
+        model.library.patch(song.id) {
+            $0.ytid = videoID
+            $0.duration = duration
+            $0.durationOriginal = Song.format(seconds: limit)
+            $0.start = start
+            $0.end = end
+        }
+        if let updated = model.library.song(song.id) { await Tools.writeID3(updated) }
+        model.library.checkFiles()
+    }
+
     // MARK: - Notificaciones
 
     private func notify(title: String, body: String) {

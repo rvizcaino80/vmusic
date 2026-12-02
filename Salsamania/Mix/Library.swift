@@ -129,6 +129,9 @@ final class Library {
     /// No aparecen al filtrar por etiquetas ni las eligen las secuencias o la música continua.
     var untagged: [Song] { songs.filter { song in !song.tags.contains { $0.id != Tag.recentID } } }
 
+    /// Canciones que vienen de Apple Music y conviene cambiar por su versión de YouTube Music.
+    var appleMusic: [Song] { songs.filter(\.isAppleMusic) }
+
     func song(_ id: Int64) -> Song? { songsByID[id] }
 
     // MARK: - Filtros

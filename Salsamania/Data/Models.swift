@@ -74,6 +74,10 @@ struct Song: Identifiable, Hashable {
 
     var youtubeURL: URL? { URL(string: "https://music.youtube.com/watch?v=\(ytid)") }
 
+    /// Descargada de Apple Music (app Electron antigua): su identificador es el número del catálogo de
+    /// Apple, de hasta 10 cifras. Los MP3 importados llevan 13 cifras de fecha más letras, y los de YouTube 11 caracteres.
+    var isAppleMusic: Bool { (1...10).contains(ytid.count) && ytid.allSatisfy { $0.isASCII && $0.isNumber } }
+
     static func format(seconds: Double) -> String {
         let s = max(0, Int(seconds.rounded()))
         return String(format: "%02d:%02d", s / 60, s % 60)
