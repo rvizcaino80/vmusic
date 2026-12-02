@@ -11,6 +11,8 @@ final class StreamPreview {
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var statusObserver: NSKeyValueObservation?
+    @ObservationIgnored private var playingObserver: NSKeyValueObservation?
     @ObservationIgnored private var generation = 0
     /// Direcciones de audio ya obtenidas. Siguen sirviendo unas horas, así que volver a escuchar es inmediato.
     @ObservationIgnored private var resolved: [String: (url: URL, at: Date)] = [:]
@@ -48,35 +50,71 @@ final class StreamPreview {
         loadingID = videoID
         generation += 1
         let current = generation
-        Task { @MainActor in
-            do {
-                let url = try await self.address(of: videoID)
-                // Pudo pulsarse otra fila o cerrarse el panel mientras se preparaba.
-                guard current == generation else { return }
-                let player = AVPlayer(url: url)
-                let device = outputDeviceUID()
-                if !device.isEmpty { player.audioOutputDeviceUniqueID = device }
-                endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in
-                    self?.stop()
-                }
-                self.player = player
-                loadingID = nil
-                playingID = videoID
-                player.play()
-            } catch {
-                guard current == generation else { return }
-                loadingID = nil
-                onError?(error.localizedDescription)
+        Task { @MainActor in await self.start(videoID, current: current, retry: true) }
+    }
+
+    @MainActor private func start(_ videoID: String, current: Int, retry: Bool) async {
+        do {
+            let url = try await address(of: videoID)
+            // Pudo pulsarse otra fila o cerrarse el panel mientras se preparaba.
+            guard current == generation else { return }
+            // La salida se elige antes de cargar el audio: puesta después (o con el audio aún cargando),
+            // la primera escucha por una salida Bluetooth a veces no sonaba hasta repetirla.
+            let player = AVPlayer()
+            let device = outputDeviceUID()
+            if !device.isEmpty { player.audioOutputDeviceUniqueID = device }
+            let item = AVPlayerItem(url: url)
+            player.replaceCurrentItem(with: item)
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                self?.stop()
             }
+            self.player = player
+            // Sigue «preparando» hasta que suene de verdad; si el audio no carga, se avisa.
+            statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                Task { @MainActor in self?.failed(videoID, current: current, retry: retry, item.error) }
+            }
+            playingObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+                guard player.timeControlStatus == .playing else { return }
+                Task { @MainActor in
+                    guard let self, current == self.generation, self.loadingID == videoID else { return }
+                    self.loadingID = nil
+                    self.playingID = videoID
+                }
+            }
+            player.play()
+        } catch {
+            guard current == generation else { return }
+            loadingID = nil
+            onError?(error.localizedDescription)
         }
     }
 
-    func stop() {
-        generation += 1
+    /// El audio no cargó: la dirección guardada pudo caducar. Se pide una nueva una vez antes de avisar.
+    @MainActor private func failed(_ videoID: String, current: Int, retry: Bool, _ error: Error?) {
+        guard current == generation else { return }
+        clearPlayer()
+        resolved[videoID] = nil
+        if retry {
+            Task { @MainActor in await self.start(videoID, current: current, retry: false) }
+        } else {
+            loadingID = nil
+            onError?(error?.localizedDescription ?? "No se pudo reproducir el audio")
+        }
+    }
+
+    private func clearPlayer() {
+        statusObserver = nil
+        playingObserver = nil
         player?.pause()
         player = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+    }
+
+    func stop() {
+        generation += 1
+        clearPlayer()
         playingID = nil
         loadingID = nil
     }
