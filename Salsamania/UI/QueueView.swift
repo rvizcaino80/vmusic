@@ -21,7 +21,7 @@ struct QueueView: View {
     private var transport: some View {
         HStack(spacing: 12) {
             // El transporte está en la barra de mezcla; aquí va el título de la cola.
-            Text("Cola").font(.gl(.title3).weight(.semibold)).foregroundStyle(Ink.fg)
+            Text("Cola de reproducción").font(.gl(.title3).weight(.semibold)).foregroundStyle(Ink.fg)
             Spacer()
             if !mixer.queue.isEmpty {
                 let toEnd = model.isOptionDown
@@ -143,11 +143,8 @@ struct QueueView: View {
                             mixer.shuffle(afterSelection: NSEvent.modifierFlags.contains(.option))
                         }
                         barDivider
-                        barButton("Guardar", icon: "asset:IconSave", help: "Guardar la cola como playlist") {
-                            model.prompt(title: "Guardar playlist", message: "Si ya existe una playlist con ese nombre, se reemplaza su contenido.",
-                                         placeholder: "Nombre", initial: AppModel.defaultPlaylistName(), confirm: "Guardar") { name in
-                                _ = model.savePlaylist(name: name, songIDs: mixer.queue.map(\.song.id), message: "Playlist guardada")
-                            }
+                        barButton("Guardar", icon: "asset:IconSave", help: "Guardar la sesión como playlist") {
+                            model.promptSaveSession()
                         }
                         barDivider
                         barButton("Vaciar", icon: "trash", help: "Vaciar la cola", color: Ink.windowDark ? Color(hex: 0xfca5a5) : Color(hex: 0xb91c1c)) {

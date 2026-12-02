@@ -48,7 +48,23 @@ struct AppDialog: Identifiable {
     var initialText = ""
     /// El campo de texto se puede dejar vacío (por defecto hay que escribir algo para aceptar).
     var allowsEmpty = false
+    /// Casilla opcional bajo el campo de texto; las acciones leen su valor al ejecutarse.
+    var check: DialogCheck?
     var actions: [Action]
+}
+
+/// Casilla de un diálogo. Es una clase para que la acción lea el valor elegido.
+final class DialogCheck {
+    let label: String
+    /// Aviso que se muestra cuando la casilla está desmarcada.
+    let offNote: String?
+    var isOn: Bool
+
+    init(label: String, offNote: String? = nil, isOn: Bool) {
+        self.label = label
+        self.offNote = offNote
+        self.isOn = isOn
+    }
 }
 
 /// Estado central de la app.
@@ -743,6 +759,33 @@ final class AppModel {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm"
         return "Playlist \(f.string(from: Date()))"
+    }
+
+    /// Pide nombre para guardar la sesión como playlist. Con la casilla marcada guarda la sesión completa
+    /// (lo que ya sonó, lo de los decks y la cola); desmarcada, solo la cola de reproducción.
+    func promptSaveSession() {
+        let check = DialogCheck(label: "Guardar sesión completa",
+                                offNote: "Solo se guardarán las canciones de la cola de reproducción.", isOn: true)
+        dialog = AppDialog(title: "Guardar playlist", message: "Si ya existe una playlist con ese nombre, se reemplaza su contenido.",
+                           placeholder: "Nombre", initialText: AppModel.defaultPlaylistName(), check: check,
+                           actions: [.init(title: "Guardar", primary: true) { [weak self] name in
+                               guard let self else { return }
+                               let queue = self.mixer.queue.map(\.song.id)
+                               _ = self.savePlaylist(name: name, songIDs: check.isOn ? self.sessionSongIDs() : queue, message: "Playlist guardada")
+                           }])
+    }
+
+    /// Canciones de la sesión en orden: las que ya sonaron, las de los decks y la cola, sin repetir.
+    func sessionSongIDs() -> [Int64] {
+        // En los decks, primero la que está saliendo y después la que suena o espera.
+        let order: [Deck.Status: Int] = [.fading: 0, .playing: 1, .paused: 2, .ready: 3, .loading: 4]
+        let decks = [mixer.deckA, mixer.deckB]
+            .filter { $0.song != nil && $0.status != .empty }
+            .sorted { (order[$0.status] ?? 9) < (order[$1.status] ?? 9) }
+            .compactMap { $0.song?.id }
+        let all = sessionPlays.map(\.songID) + decks + mixer.queue.map(\.song.id)
+        var seen = Set<Int64>()
+        return all.filter { library.song($0) != nil && seen.insert($0).inserted }
     }
 
     func savePlaylist(name: String, songIDs: [Int64], message: String) -> Bool {

@@ -38,7 +38,7 @@ private struct SavedPlaylistsView: View {
             HStack(spacing: 8) {
                 Button("Nueva playlist") { create() }
                     .helpTip("Crea una playlist vacía y abre su editor")
-                Button("Guardar la cola actual") { saveQueue() }
+                Button("Guardar la sesión actual") { saveQueue() }
                     .disabled(model.mixer.queue.isEmpty)
                     .helpTip("Crea una playlist con las canciones que hay ahora en la cola")
                 Spacer()
@@ -123,10 +123,7 @@ private struct SavedPlaylistsView: View {
     }
 
     private func saveQueue() {
-        model.prompt(title: "Guardar playlist", message: "Si ya existe una playlist con ese nombre, se reemplaza su contenido.",
-                     placeholder: "Nombre", initial: AppModel.defaultPlaylistName(), confirm: "Guardar") { name in
-            _ = model.savePlaylist(name: name, songIDs: model.mixer.queue.map(\.song.id), message: "Playlist guardada")
-        }
+        model.promptSaveSession()
     }
 
     private func delete(_ playlist: Playlist) {

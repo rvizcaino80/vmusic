@@ -437,6 +437,7 @@ struct DialogOverlay: View {
     let dialog: AppDialog
     let model: AppModel
     @State private var text = ""
+    @State private var checked = false
     @FocusState private var typing: Bool
 
     /// Hay que escribir algo para aceptar: el diálogo tiene campo de texto y no admite dejarlo vacío.
@@ -459,6 +460,14 @@ struct DialogOverlay: View {
                 if let placeholder = dialog.placeholder {
                     InputField(placeholder: placeholder, text: $text, onSubmit: { runPrimary() })
                         .focused($typing)
+                }
+                if let check = dialog.check {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle(check.label, isOn: $checked).toggleStyle(CheckToggleStyle())
+                        if !checked, let note = check.offNote {
+                            Text(note).font(.gl(.callout)).foregroundStyle(Ink.gray(0.4)).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
                 if stacked {
                     // Varias opciones: una debajo de otra, a todo el ancho.
@@ -488,6 +497,7 @@ struct DialogOverlay: View {
         }
         .onAppear {
             text = dialog.initialText
+            checked = dialog.check?.isOn ?? false
             typing = dialog.placeholder != nil
         }
         .accessibilityAddTraits(.isModal)
@@ -512,6 +522,7 @@ struct DialogOverlay: View {
 
     private func run(_ action: AppDialog.Action) {
         let value = text.trimmed
+        dialog.check?.isOn = checked
         model.dialog = nil
         action.run(value)
     }
