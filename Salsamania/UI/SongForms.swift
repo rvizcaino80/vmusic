@@ -262,7 +262,13 @@ struct EditPanel: View {
                     }
                     Section("Portada") {
                         HStack(alignment: .top, spacing: 16) {
-                            CDView(cover: previewImage, zoom: zoom, color: model.theme.waveA, spinning: false).frame(width: 140, height: 140)
+                            CDView(cover: previewImage, zoom: zoom, color: model.theme.waveA, spinning: false,
+                                   showCover: previewImage.map { image in {
+                                       // Se muestra la imagen elegida aunque todavía no se haya guardado.
+                                       model.coverPreview = image
+                                       model.coverSong = song
+                                   } })
+                                .frame(width: 140, height: 140)
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     InputField(placeholder: "URL de imagen o de página", text: $coverURL, onSubmit: loadCoverFromURL)

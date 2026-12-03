@@ -106,7 +106,11 @@ final class AppModel {
     /// Tarjeta de canción que se está mostrando para copiarla (nil si no hay ninguna a la vista).
     var shareCard: ShareCard?
     /// Canción cuya portada se muestra en grande (nil si no hay ninguna a la vista).
-    var coverSong: Song?
+    var coverSong: Song? {
+        didSet { if coverSong == nil { coverPreview = nil } }
+    }
+    /// Imagen aún sin guardar (panel de info) que se muestra en lugar de la portada guardada.
+    var coverPreview: NSImage?
     /// Tecla V: portada de la canción seleccionada en la biblioteca o la cola; si no hay ninguna, la de la que suena.
     func showSelectedCover() {
         if panel == .library {

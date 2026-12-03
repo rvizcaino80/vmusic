@@ -576,7 +576,7 @@ struct CoverOverlay: View {
         .contentShape(Rectangle())
         .onTapGesture { model.coverSong = nil }
         .task(id: song.ytid) {
-            image = CoverStore.shared.image(ytid: song.ytid)
+            image = model.coverPreview ?? CoverStore.shared.image(ytid: song.ytid)
             loaded = true
         }
     }
