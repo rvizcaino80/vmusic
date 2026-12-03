@@ -342,6 +342,7 @@ private struct QueueRow: View {
             let mixer = model.mixer
             let chosen = selected ? mixer.queue.filter { mixer.selection.contains($0.id) }.map(\.song.id) : [entry.song.id]
             return [
+                .action("Ver portada") { model.coverSong = entry.song },
                 .action("Información de la canción") { model.panel = .edit(entry.song.id) },
                 .action("Mostrar en la biblioteca") { model.revealInLibrary(entry.song) },
                 .action("Compartir", enabled: SharedSong(song: entry.song) != nil) { model.shareSongCard(entry.song) },

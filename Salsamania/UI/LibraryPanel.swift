@@ -3,6 +3,8 @@ import SwiftUI
 struct LibraryPanel: View {
     /// ⌘A con la biblioteca abierta (lo envía el monitor de teclado).
     static let selectAll = Notification.Name("salsamania.library.selectAll")
+    /// Tecla V con la biblioteca abierta: portada de la canción seleccionada.
+    static let showCover = Notification.Name("salsamania.library.showCover")
 
     @Environment(AppModel.self) private var model
     @Environment(\.isCompact) private var compact
@@ -53,6 +55,10 @@ struct LibraryPanel: View {
         }
         .onChange(of: model.pendingLibrarySearchFocus) { _, _ in focusSearchIfPending() }
         .onReceive(NotificationCenter.default.publisher(for: LibraryPanel.selectAll)) { _ in selection = Set(songs.map(\.id)) }
+        .onReceive(NotificationCenter.default.publisher(for: LibraryPanel.showCover)) { _ in
+            // La primera seleccionada en el orden de la lista; si no hay ninguna, la que suena.
+            if let song = songs.first(where: { selection.contains($0.id) }) { model.coverSong = song } else { model.showPlayingCover() }
+        }
         .onChange(of: songs.count) { _, _ in selection.formIntersection(songs.map(\.id)) }
     }
 
@@ -353,6 +359,7 @@ struct LibraryPanel: View {
                 .action("Cargar en deck A", enabled: model.mixer.canLoad(into: model.audio.deckA)) { model.mixer.load(song, into: model.audio.deckA); model.closePanelAfterAdding() },
                 .action("Cargar en deck B", enabled: model.mixer.canLoad(into: model.audio.deckB)) { model.mixer.load(song, into: model.audio.deckB); model.closePanelAfterAdding() },
                 .divider,
+                .action("Ver portada") { model.coverSong = song },
                 .action("Info") { model.panel = .edit(song.id) },
                 .action("Editar marcas en la onda") { model.panel = .wave(song.id) },
                 .action("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([song.fileURL]) },

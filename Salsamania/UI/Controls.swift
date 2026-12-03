@@ -533,6 +533,55 @@ struct DialogOverlay: View {
     }
 }
 
+/// Portada de una canción en grande, con su título y artistas. Esc, V o un clic en cualquier parte la cierran.
+struct CoverOverlay: View {
+    let song: Song
+    let model: AppModel
+    @State private var image: NSImage?
+    @State private var loaded = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = max(200, min(geo.size.width - 80, geo.size.height - 150, 900))
+            ZStack {
+                Color.black.opacity(0.75).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    if let image {
+                        Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                            .frame(maxWidth: side, maxHeight: side)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+                            .accessibilityLabel("Portada de \(song.name)")
+                    } else if loaded {
+                        VStack(spacing: 10) {
+                            Image(systemName: "photo").font(.system(size: 56, weight: .light))
+                            Text("Esta canción no tiene portada")
+                        }
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: min(side, 360), height: min(side, 360))
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.08)))
+                    }
+                    VStack(spacing: 4) {
+                        Text(song.name).font(.gl(size: 20, weight: .bold)).foregroundStyle(.white)
+                        if !song.artistsJoined.isEmpty {
+                            Text(song.artistsJoined).font(.gl(.body)).foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                    .multilineTextAlignment(.center).lineLimit(2)
+                    .frame(maxWidth: side)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { model.coverSong = nil }
+        .task(id: song.ytid) {
+            image = CoverStore.shared.image(ytid: song.ytid)
+            loaded = true
+        }
+    }
+}
+
 /// Ventana con la tarjeta de una canción, para copiarla y pegarla en un chat. Esc o un clic fuera la cierran.
 struct ShareCardOverlay: View {
     let card: ShareCard

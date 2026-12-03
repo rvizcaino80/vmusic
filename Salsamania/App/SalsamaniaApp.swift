@@ -175,6 +175,14 @@ final class KeyboardMonitor {
                 }
                 return event
             }
+            // Con una portada en grande: Esc o V la cierran y el resto de atajos no actúa.
+            if model.coverSong != nil, model.dialog == nil {
+                if event.keyCode == 53 || (event.keyCode == 9 && flags.isDisjoint(with: [.command, .control, .option, .shift])) {
+                    model.coverSong = nil
+                    return nil
+                }
+                return event
+            }
             // Con la tarjeta de una canción a la vista: Esc la cierra y el resto de atajos no actúa.
             if model.shareCard != nil, model.dialog == nil {
                 if event.keyCode == 53 {
@@ -211,6 +219,11 @@ final class KeyboardMonitor {
             // ⌘A en la biblioteca: seleccionar todas las canciones de la lista.
             if model.panel == .library, event.keyCode == 0, flags.contains(.command), flags.isDisjoint(with: [.control, .option, .shift]) {
                 NotificationCenter.default.post(name: LibraryPanel.selectAll, object: nil)
+                return nil
+            }
+            // V: portada en grande de la canción seleccionada (o de la que suena).
+            if event.keyCode == 9, flags.isDisjoint(with: [.command, .control, .option, .shift]), !event.isARepeat {
+                model.showSelectedCover()
                 return nil
             }
             // B: búsqueda global. Abre la biblioteca con todos los artistas y etiquetas marcados y el buscador listo.

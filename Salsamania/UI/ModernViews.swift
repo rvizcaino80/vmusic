@@ -96,7 +96,8 @@ struct ModernDeckView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 14) {
                 CDView(cover: deck.cover, zoom: deck.song?.coverZoom ?? 0, color: color, spinning: deck.status == .playing,
-                       canEject: deck.canEject, eject: deck.eject)
+                       canEject: deck.canEject, eject: deck.eject,
+                       showCover: deck.song.map { song in { model.coverSong = song } }, optionDown: model.isOptionDown)
                     .frame(width: 76, height: 76)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {

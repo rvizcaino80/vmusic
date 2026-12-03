@@ -67,6 +67,10 @@ struct CDView: View {
     let spinning: Bool
     var canEject = false
     var eject: () -> Void = {}
+    /// Clic en el disco: ver la portada en grande. Con ⌥ el clic expulsa.
+    var showCover: (() -> Void)?
+    /// ⌥ pulsada: el disco muestra el icono de expulsar.
+    var optionDown = false
     @State private var hovering = false
     @State private var rendered: CGImage?
 
@@ -83,19 +87,41 @@ struct CDView: View {
         .overlay { shine }
         .shadow(color: .black.opacity(0.50), radius: 14, y: 8)
         .overlay {
-            if hovering && canEject {
+            if hovering, let icon = hoverIcon {
                 Circle().fill(.black.opacity(0.55))
-                Image(systemName: "eject.fill").font(.gl(.largeTitle)).foregroundStyle(.white)
+                Image(systemName: icon).font(.gl(.largeTitle)).foregroundStyle(.white)
             }
         }
         .contentShape(Circle())
         .onHover { hovering = $0 }
-        .onTapGesture { if canEject { eject() } }
-        .tip(canEject ? "Expulsar disco" : "")
+        .onTapGesture {
+            // Se mira la tecla en el momento del clic, no el estado guardado: así no hay desfase.
+            if NSEvent.modifierFlags.contains(.option) {
+                if canEject { eject() }
+            } else {
+                showCover?()
+            }
+        }
+        .tip(tipText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Disco")
-        .accessibilityAddTraits(canEject ? .isButton : [])
-        .accessibilityAction { if canEject { eject() } }
+        .accessibilityAddTraits(canEject || showCover != nil ? .isButton : [])
+        .accessibilityAction(named: "Ver portada") { showCover?() }
+        .accessibilityAction(named: "Expulsar disco") { if canEject { eject() } }
+    }
+
+    private var hoverIcon: String? {
+        if optionDown { return canEject ? "eject.fill" : nil }
+        return showCover != nil ? "arrow.up.left.and.arrow.down.right" : nil
+    }
+
+    private var tipText: String {
+        switch (showCover != nil, canEject) {
+        case (true, true): return "Ver portada en grande (⌥ clic: expulsar disco)"
+        case (true, false): return "Ver portada en grande"
+        case (false, true): return "⌥ clic: expulsar disco"
+        default: return ""
+        }
     }
 
     /// Parte fija: brillo, aro y eje. La luz no gira con el disco.

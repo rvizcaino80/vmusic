@@ -105,6 +105,23 @@ final class AppModel {
     var pendingShared: SharedSong?
     /// Tarjeta de canción que se está mostrando para copiarla (nil si no hay ninguna a la vista).
     var shareCard: ShareCard?
+    /// Canción cuya portada se muestra en grande (nil si no hay ninguna a la vista).
+    var coverSong: Song?
+    /// Tecla V: portada de la canción seleccionada en la biblioteca o la cola; si no hay ninguna, la de la que suena.
+    func showSelectedCover() {
+        if panel == .library {
+            NotificationCenter.default.post(name: LibraryPanel.showCover, object: nil)
+            return
+        }
+        if panel == nil, let entry = mixer.queue.first(where: { mixer.selection.contains($0.id) }) {
+            coverSong = entry.song
+            return
+        }
+        showPlayingCover()
+    }
+    func showPlayingCover() {
+        if let song = mixer.activeDeck?.song { coverSong = song }
+    }
     /// Canción cuyo tempo se está marcando a golpes (pantalla «Marcar tempo»); nil si no está abierta.
     var tapTempoSongID: Int64?
     /// Canciones marcadas para eliminarse de la biblioteca en cuanto salgan de su deck
