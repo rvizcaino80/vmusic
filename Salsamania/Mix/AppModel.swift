@@ -122,6 +122,16 @@ final class AppModel {
         didSet { UserDefaults.standard.set(libraryPinned, forKey: "library.pinned") }
     }
 
+    /// La biblioteca debe poner el foco en su buscador en cuanto esté a la vista (atajo B).
+    var pendingLibrarySearchFocus = false
+
+    /// Atajo B: abre la biblioteca con todo marcado y el buscador listo para escribir.
+    func openGlobalSearch() {
+        library.showEverything()
+        panel = .library
+        pendingLibrarySearchFocus = true
+    }
+
     /// Cierra el panel tras agregar música (a la cola o a un deck), salvo que sea la biblioteca fijada.
     func closePanelAfterAdding() {
         if panel == .library && libraryPinned { return }

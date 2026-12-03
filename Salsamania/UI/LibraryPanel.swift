@@ -11,6 +11,7 @@ struct LibraryPanel: View {
     @State private var anchor: Int64?
     @State private var artistFilter = ""
     @State private var tagFilter = ""
+    @FocusState private var searchFocused: Bool
 
     private var library: Library { model.library }
 
@@ -46,7 +47,11 @@ struct LibraryPanel: View {
             }
         }
         .padding(20)
-        .onAppear { model.reloadPlaylists() }
+        .onAppear {
+            model.reloadPlaylists()
+            focusSearchIfPending()
+        }
+        .onChange(of: model.pendingLibrarySearchFocus) { _, _ in focusSearchIfPending() }
         .onReceive(NotificationCenter.default.publisher(for: LibraryPanel.selectAll)) { _ in selection = Set(songs.map(\.id)) }
         .onChange(of: songs.count) { _, _ in selection.formIntersection(songs.map(\.id)) }
     }
@@ -141,17 +146,28 @@ struct LibraryPanel: View {
         .helpTip("⌥ clic en Agregar, Al comienzo o Al final: la canción suena completa, sin sus marcas de inicio y fin. Aleatorio baraja y pone primero las menos reproducidas. Para seleccionar varias sueltas: ⌘ clic; para un tramo: ⇧ clic.")
     }
 
+    /// Atajo B: limpia los filtros de las listas y pone el foco en el buscador.
+    private func focusSearchIfPending() {
+        guard model.pendingLibrarySearchFocus else { return }
+        model.pendingLibrarySearchFocus = false
+        artistFilter = ""
+        tagFilter = ""
+        // Tras abrir el panel se suelta el foco; se pide en el siguiente ciclo para que no se pierda.
+        DispatchQueue.main.async { searchFocused = true }
+    }
+
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Buscar por título o artista", text: Bindable(library).search).textFieldStyle(.plain)
+                .focused($searchFocused)
             if !library.search.isEmpty {
                 Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).accessibilityLabel("Borrar búsqueda")
             }
         }
         .padding(.horizontal, 10)
-        .modifier(InputBox())
+        .modifier(InputBox(focused: searchFocused))
     }
 
     private func queueButtons(_ songs: [Song]) -> some View {

@@ -213,6 +213,11 @@ final class KeyboardMonitor {
                 NotificationCenter.default.post(name: LibraryPanel.selectAll, object: nil)
                 return nil
             }
+            // B: búsqueda global. Abre la biblioteca con todos los artistas y etiquetas marcados y el buscador listo.
+            if event.keyCode == 11, flags.isDisjoint(with: [.command, .control, .option, .shift]), !event.isARepeat {
+                model.openGlobalSearch()
+                return nil
+            }
             let plainCommand = flags.contains(.command) && flags.isDisjoint(with: [.control, .option, .shift])
             // ⌘→ siguiente canción, ⌘← reiniciar. Solo fuera de los campos de texto.
             if plainCommand, event.keyCode == 124 {
