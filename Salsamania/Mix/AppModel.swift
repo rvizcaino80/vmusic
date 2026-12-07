@@ -77,6 +77,8 @@ final class AppModel {
     let mixer: Mixer
     let downloads: DownloadManager
     let analyzer = Analyzer()
+    /// Página de control desde el teléfono, servida en la red local.
+    let remote = RemoteControl()
 
     var panel: Panel? {
         didSet {
@@ -210,6 +212,7 @@ final class AppModel {
         downloads.model = self
         analyzer.model = self
         appleMusic.model = self
+        remote.model = self
         mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
 
         mixer.onFinished = { [weak self] song in
@@ -256,6 +259,7 @@ final class AppModel {
         library.onReload = { [weak self] in
             guard let self else { return }
             self.scheduleTitleRefresh()
+            self.remote.libraryChanged()
             // Lo que está en la cola y en los decks son copias: se ponen al día con cada recarga.
             self.mixer.refreshSongs { self.library.song($0) }
         }
@@ -285,6 +289,7 @@ final class AppModel {
         // Si faltan archivos, aparece el botón de "Solución de problemas" en la barra lateral.
         library.checkFiles()
         if !Self.isTestRun {
+            remote.startIfEnabled()
             // El análisis de tempo y tonalidad arranca solo, un poco después de abrir.
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.analyzer.analyzeMissing() }
             let restored = mixer.restoreSaved { [library] in library.song($0) }

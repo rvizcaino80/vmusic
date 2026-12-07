@@ -410,6 +410,20 @@ final class Mixer {
         selection = queue.indices.contains(first) ? [queue[first].id] : []
     }
 
+    /// Quita una fila concreta de la cola (control remoto).
+    func remove(entry id: UUID) {
+        guard queue.contains(where: { $0.id == id }) else { return }
+        rememberForUndo("Quitar canción")
+        queue.removeAll { $0.id == id }
+        selection.remove(id)
+    }
+
+    /// Mueve una fila concreta para que quede delante de la fila `index` (control remoto).
+    func move(entry id: UUID, to index: Int) {
+        guard queue.contains(where: { $0.id == id }) else { return }
+        queue = QueueOps.move(queue, selected: { $0.id == id }, to: min(max(0, index), queue.count))
+    }
+
     func clear() {
         guard !queue.isEmpty else { return }
         rememberForUndo("Vaciar la cola")

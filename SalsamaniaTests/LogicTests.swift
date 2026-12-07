@@ -478,4 +478,32 @@ final class PlaylistEditingTests: XCTestCase {
     func testFoldIgnoresAccentsAndCase() {
         XCTAssertTrue(PlaylistEditing.fold("La Rebelión").contains("rebelion"))
     }
+
+    // MARK: - Control remoto
+
+    func testHTTPParseWaitsForTheWholeRequest() {
+        let text = "POST /clave/api/cmd HTTP/1.1\r\nContent-Length: 5\r\nHost: mac.local\r\n\r\nhola"
+        guard case .incomplete = HTTPParse.parse(Data(text.utf8)) else { return XCTFail("faltaba un byte del cuerpo") }
+        guard case .request(let request, let consumed) = HTTPParse.parse(Data((text + "!GET").utf8)) else { return XCTFail("petición completa") }
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.path, "/clave/api/cmd")
+        XCTAssertEqual(request.headers["host"], "mac.local")
+        XCTAssertEqual(String(data: request.body, encoding: .utf8), "hola!")
+        XCTAssertEqual(consumed, text.utf8.count + 1)
+    }
+
+    func testHTTPParseRejectsPathsThatLeaveTheFolder() {
+        guard case .invalid = HTTPParse.parse(Data("GET /clave/%2e%2e/x HTTP/1.1\r\n\r\n".utf8)) else { return XCTFail("debía rechazarse") }
+        guard case .request(let request, _) = HTTPParse.parse(Data("GET /clave/cover/a%20b?x=1 HTTP/1.1\r\n\r\n".utf8)) else { return XCTFail("válida") }
+        XCTAssertEqual(request.path, "/clave/cover/a b")
+    }
+
+    func testByteRange() {
+        XCTAssertEqual(HTTPParse.byteRange("bytes=0-1", size: 100), 0..<2)
+        XCTAssertEqual(HTTPParse.byteRange("bytes=10-", size: 100), 10..<100)
+        XCTAssertEqual(HTTPParse.byteRange("bytes=-20", size: 100), 80..<100)
+        XCTAssertEqual(HTTPParse.byteRange("bytes=90-500", size: 100), 90..<100)
+        XCTAssertNil(HTTPParse.byteRange("bytes=100-", size: 100))
+        XCTAssertNil(HTTPParse.byteRange("bytes=0-1,5-6", size: 100))
+    }
 }

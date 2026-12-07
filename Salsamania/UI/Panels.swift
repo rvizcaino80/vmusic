@@ -264,6 +264,7 @@ struct SettingsPanel: View {
                     LabeledContent("Salida principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }
                     LabeledContent("Salida secundaria (pre-escucha)") { InputPicker(options: deviceOptions, selection: $settings.previewDeviceUID) }
                 }
+                RemoteSection(remote: model.remote)
                 Section("Biblioteca") {
                     LabeledContent("Agregados recientes") {
                         Stepper("\(settings.recentHours) h", value: $settings.recentHours, in: 1...500)
@@ -360,5 +361,53 @@ struct SettingsPanel: View {
 
     private var deviceOptions: [(value: String, label: String)] {
         [("", "Predeterminada del sistema")] + model.audio.devices.map { ($0.uid, $0.name) }
+    }
+}
+
+/// Ajustes del control remoto: activarlo y el código QR para abrirlo en el teléfono.
+private struct RemoteSection: View {
+    @Bindable var remote: RemoteControl
+
+    var body: some View {
+        Section("Control remoto") {
+            Toggle("Controlar desde el teléfono", isOn: $remote.enabled)
+                .helpTip("Abre en el teléfono una página para ver lo que suena, pausar, pasar de canción, buscar en la biblioteca y manejar la cola. El teléfono debe estar en la misma red Wi-Fi que este Mac.")
+            switch remote.status {
+            case .off:
+                EmptyView()
+            case .failed(let message):
+                Text(message).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            case .running:
+                if let link = remote.link {
+                    HStack(alignment: .top, spacing: 14) {
+                        if let code = SongCard.qr(link) {
+                            Image(decorative: code, scale: 1).interpolation(.none).resizable().frame(width: 132, height: 132)
+                                .padding(6).background(RoundedRectangle(cornerRadius: 8).fill(.white))
+                                .accessibilityLabel("Código QR del control remoto")
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Escanea el código con la cámara del teléfono. Para tenerlo como una app, en Safari toca Compartir y «Añadir a pantalla de inicio».")
+                                .font(.gl(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(link).font(.gl(.callout)).textSelection(.enabled).lineLimit(2)
+                            ForEach(remote.addressLinks.filter { $0 != link }, id: \.self) { other in
+                                Text(other).font(.gl(.caption)).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(1)
+                            }
+                            HStack {
+                                Button("Copiar enlace") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(link, forType: .string)
+                                }
+                                Button("Cambiar enlace") { remote.renewToken() }
+                                    .helpTip("Crea un enlace nuevo. Los teléfonos que tenían el anterior dejan de entrar hasta que escaneen el código otra vez.")
+                            }
+                        }
+                    }
+                    Text("Cualquiera que tenga el enlace y esté en la misma red puede manejar la música.")
+                        .font(.gl(.caption)).foregroundStyle(.secondary)
+                } else {
+                    Text("Este Mac no está conectado a ninguna red.").foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
