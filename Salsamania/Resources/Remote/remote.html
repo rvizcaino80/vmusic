@@ -33,8 +33,15 @@ h1 { font-size: 22px; margin: 4px 0 14px; }
 .dim { color: var(--dim); }
 .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-#offline { display: none; background: var(--danger); color: #fff; text-align: center; padding: 6px 12px; font-size: 14px; }
-#offline.on { display: block; }
+/* Sin conexión con el Mac: tapa toda la página hasta que vuelve. */
+#offline { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; }
+#offline.on { opacity: 1; visibility: visible; }
+#offline img { width: 112px; height: 112px; border-radius: 24%; }
+#offline .spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+#offline .msg { font-size: 16px; color: var(--dim); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #offline { transition: none; } #offline .spin { animation-duration: 2.4s; } }
 
 /* Ahora */
 #now { text-align: center; }
@@ -116,7 +123,8 @@ nav button.on { color: var(--accent); }
 </style>
 </head>
 <body>
-<div id="offline" role="status">Sin conexión con el Mac. Reintentando…</div>
+<!-- El logo se carga con la página: cuando el Mac deja de responder ya está en memoria. -->
+<div id="offline" role="status"><img src="icon.png?v=3" alt="Salsamanía"><div class="spin" aria-hidden="true"></div><div class="msg">Intentando conectar</div></div>
 <main>
   <section id="now" class="tab on">
     <div class="cover" id="cover"></div>
@@ -202,18 +210,25 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function fill(range) { const min = +range.min, max = +range.max; range.style.setProperty('--fill', (max > min ? (range.value - min) / (max - min) * 100 : 0) + '%'); }
 
 // ---- Comunicación con el Mac
+let failures = 0;
 async function poll() {
   clearTimeout(timer);
   if (document.hidden) return;
+  // Si el Mac no contesta en 4 s se da por fallido: sin esto, una red caída deja la petición colgada.
+  const abort = new AbortController(), limit = setTimeout(() => abort.abort(), 4000);
   try {
-    const r = await fetch('api/state', { cache: 'no-store' });
+    const r = await fetch('api/state', { cache: 'no-store', signal: abort.signal });
     if (!r.ok) throw new Error(r.status);
     apply(await r.json());
+    failures = 0;
     $('offline').classList.remove('on');
     timer = setTimeout(poll, 1000);
   } catch (e) {
-    $('offline').classList.add('on');
-    timer = setTimeout(poll, 2000);
+    // Un solo fallo puede ser un corte momentáneo de la Wi-Fi: la pantalla de reconexión sale al segundo.
+    if (++failures >= 2) $('offline').classList.add('on');
+    timer = setTimeout(poll, failures < 2 ? 700 : 2000);
+  } finally {
+    clearTimeout(limit);
   }
 }
 
@@ -223,7 +238,8 @@ async function cmd(body) {
     const out = await r.json();
     if (out.state) apply(out.state);
   } catch (e) {
-    $('offline').classList.add('on');
+    // La orden no llegó: se comprueba ya si el Mac sigue ahí.
+    poll();
   }
 }
 
@@ -324,7 +340,8 @@ function deckOptions(target) {
   const decks = (state && state.decks) || [];
   return [
     ['Poner a continuación' + (state && state.nextDeck ? ' (' + state.nextDeck + ')' : ''), () => cmd({ cmd: 'loadNext', ...target })],
-    ...decks.map(d => ['Cargar en deck ' + d.name + (d.canLoad ? '' : ' · ' + (d.busy || 'ocupado')), () => cmd({ cmd: 'loadDeck', deck: d.name, ...target }), '', !d.canLoad]),
+    // El deck de «a continuación» ya tiene su opción; el otro solo se ofrece cuando admite carga (p. ej. con la música en pausa).
+    ...decks.filter(d => d.canLoad && d.name !== state.nextDeck).map(d => ['Cargar en deck ' + d.name, () => cmd({ cmd: 'loadDeck', deck: d.name, ...target })]),
   ];
 }
 
