@@ -50,6 +50,50 @@ enum AudioAnalysis {
         return peaks
     }
 
+    /// Onda en detalle para el editor de marcas: mínimo y máximo de la señal, 1000 tramos por segundo.
+    /// No se guarda en caché: solo hace falta mientras el editor está abierto.
+    static func detail(url: URL, rate: Double = 1000) -> WaveDetail {
+        let empty = WaveDetail(rate: rate, mins: [], maxs: [])
+        guard let file = try? AVAudioFile(forReading: url) else { return empty }
+        let format = file.processingFormat
+        let sampleRate = format.sampleRate
+        guard sampleRate > 0, file.length > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768) else { return empty }
+        let total = Int((Double(file.length) * rate / sampleRate).rounded(.up))
+        var mins = [Float](repeating: 0, count: total)
+        var maxs = [Float](repeating: 0, count: total)
+        let channelCount = Int(format.channelCount)
+        var frame = 0
+        while file.framePosition < file.length {
+            do { try file.read(into: buffer, frameCount: 32768) } catch { break }
+            let n = Int(buffer.frameLength)
+            if n == 0 { break }
+            guard let channels = buffer.floatChannelData else { break }
+            for i in 0..<n {
+                var low = channels[0][i]
+                var high = low
+                for c in 1..<max(1, channelCount) {
+                    let v = channels[c][i]
+                    if v < low { low = v }
+                    if v > high { high = v }
+                }
+                let slot = min(total - 1, Int(Double(frame + i) * rate / sampleRate))
+                if low < mins[slot] { mins[slot] = low }
+                if high > maxs[slot] { maxs[slot] = high }
+            }
+            frame += n
+        }
+        var top: Float = 0
+        for i in 0..<total { top = max(top, max(maxs[i], -mins[i])) }
+        if top > 0 {
+            for i in 0..<total {
+                mins[i] /= top
+                maxs[i] /= top
+            }
+        }
+        return WaveDetail(rate: rate, mins: mins, maxs: maxs)
+    }
+
     /// Detecta un fade natural en los últimos 10 s. Devuelve el segundo donde empieza, o nil.
     /// Mismo criterio que la versión original (perfil v11).
     static func fadeStart(url: URL) -> Double? {

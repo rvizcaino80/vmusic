@@ -15,12 +15,16 @@ final class PreviewPlayer {
     private(set) var source = ""
 
     @ObservationIgnored var onActiveChanged: (() -> Void)?
+    /// La pre-escucha llegó sola a su final (fin del archivo o punto de parada). Recibe quién la lanzó.
+    @ObservationIgnored var onReachedEnd: ((String) -> Void)?
     @ObservationIgnored private let output: OutputEngine
     @ObservationIgnored private let player = AVAudioPlayerNode()
     @ObservationIgnored private var file: AVAudioFile?
     @ObservationIgnored private var format: AVAudioFormat?
     @ObservationIgnored private var segmentStart: AVAudioFramePosition = 0
     @ObservationIgnored private var stopAt: Double?
+    /// Segundos de fundido lineal antes de `stopAt` (0 = sin fundido).
+    @ObservationIgnored private var fadeOut: Double = 0
 
     init(output: OutputEngine) {
         self.output = output
@@ -28,7 +32,9 @@ final class PreviewPlayer {
     }
 
     /// `ratio` (0…1) elige el punto de inicio como fracción de la duración; si no, `from`.
-    func start(song: Song, source: String, ratio: Double? = nil, from: Double? = nil, stopAt: Double? = nil) {
+    /// `fadeOut` apaga el sonido de forma lineal en los últimos segundos antes de `stopAt`, igual que
+    /// hace un deck al mezclar: sirve para oír cómo quedará el final de la canción.
+    func start(song: Song, source: String, ratio: Double? = nil, from: Double? = nil, stopAt: Double? = nil, fadeOut: Double = 0) {
         stop()
         guard let file = try? AVAudioFile(forReading: song.fileURL) else {
             NSSound.beep()
@@ -50,6 +56,8 @@ final class PreviewPlayer {
             NSSound.beep()
             return
         }
+        self.fadeOut = stopAt == nil ? 0 : max(0, fadeOut)
+        player.volume = fadeVolume(at: startSec, stopAt: stopAt)
         player.scheduleSegment(file, startingFrame: frame, frameCount: AVAudioFrameCount(file.length - frame), at: nil)
         player.play()
         self.file = file
@@ -67,6 +75,8 @@ final class PreviewPlayer {
     func stop() {
         guard isPlaying || songID != nil else { return }
         player.stop()
+        player.volume = 1
+        fadeOut = 0
         file = nil
         songID = nil
         source = ""
@@ -74,12 +84,22 @@ final class PreviewPlayer {
         onActiveChanged?()
     }
 
+    private func fadeVolume(at position: Double, stopAt: Double?) -> Float {
+        guard let stopAt, fadeOut > 0 else { return 1 }
+        return Float(min(1, max(0, (stopAt - position) / fadeOut)))
+    }
+
     func tick() {
         guard isPlaying, let file, let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
               let playerTime = player.playerTime(forNodeTime: nodeTime) else { return }
         let rate = file.processingFormat.sampleRate
         position = Double(segmentStart + max(0, playerTime.sampleTime)) / rate
-        if position >= Double(file.length) / rate - 0.02 || (stopAt.map { position >= $0 } ?? false) { stop() }
+        if fadeOut > 0 { player.volume = fadeVolume(at: position, stopAt: stopAt) }
+        if position >= Double(file.length) / rate - 0.02 || (stopAt.map { position >= $0 } ?? false) {
+            let finished = source
+            stop()
+            onReachedEnd?(finished)
+        }
     }
 }
 

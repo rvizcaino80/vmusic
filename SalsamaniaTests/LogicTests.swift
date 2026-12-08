@@ -506,4 +506,47 @@ final class PlaylistEditingTests: XCTestCase {
         XCTAssertNil(HTTPParse.byteRange("bytes=100-", size: 100))
         XCTAssertNil(HTTPParse.byteRange("bytes=0-1,5-6", size: 100))
     }
+
+    // MARK: - Editor de marcas
+
+    func testWaveViewportZoomKeepsAnchor() {
+        var view = WaveViewport()
+        view.resize(width: 1000, duration: 200)
+        XCTAssertTrue(view.fitted)
+        XCTAssertEqual(view.scale, 5, accuracy: 1e-9)
+        let anchor = view.seconds(x: 600)
+        view.zoom(by: 4, anchorX: 600)
+        XCTAssertEqual(view.seconds(x: 600), anchor, accuracy: 1e-6)
+        XCTAssertFalse(view.fitted)
+        view.zoom(by: 1000, anchorX: 600)
+        XCTAssertEqual(view.scale, WaveViewport.maxScale)
+        view.pan(byPixels: 1e9)
+        XCTAssertEqual(view.offset + view.visible, 200, accuracy: 1e-6)
+        view.pan(byPixels: -1e9)
+        XCTAssertEqual(view.offset, 0)
+        view.zoom(by: 1e-9, anchorX: 0)
+        XCTAssertTrue(view.fitted)
+    }
+
+    func testWaveViewportFollowsOnlyVisibleCursor() {
+        var view = WaveViewport()
+        view.resize(width: 500, duration: 200)
+        view.setZoomLevel(0.5, anchorX: 250)
+        XCTAssertEqual(view.zoomLevel, 0.5, accuracy: 1e-9)
+        view.center(on: 100)
+        let before = view.offset
+        view.follow(from: 0, to: 0.1)
+        XCTAssertEqual(view.offset, before)
+        view.follow(from: view.seconds(x: 400), to: view.seconds(x: 470))
+        XCTAssertGreaterThan(view.offset, before)
+    }
+
+    func testWaveDetailRange() {
+        let detail = WaveDetail(rate: 10, mins: [-0.1, -0.5, -0.2, 0], maxs: [0.2, 0.3, 0.9, 0])
+        let range = detail.range(from: 0.1, to: 0.3)
+        XCTAssertEqual(range.min, -0.5)
+        XCTAssertEqual(range.max, 0.9)
+        XCTAssertEqual(WaveViewport.tickLabel(61.25, step: 0.05), "1:01.25")
+        XCTAssertEqual(WaveViewport.tickStep(scale: 5), 30)
+    }
 }
