@@ -35,7 +35,8 @@ struct MainView: View {
                     // El panel sale por la izquierda, junto a la barra lateral.
                     PanelContainer(panel: panel)
                         // En modo compacto el panel ocupa el 90 %: queda a la vista un trozo del fondo para cerrarlo con un clic.
-                        .frame(width: (geo.size.width - Sidebar.width) * (compact ? 0.9 : panel.isWide ? 11.0 / 12.0 : 0.42))
+                        .frame(width: (geo.size.width - Sidebar.width) * (compact ? 0.9 : panel.isWide || model.panelExpanded ? 11.0 / 12.0 : 0.42))
+                        .animation(.easeInOut(duration: 0.2), value: model.panelExpanded)
                         .padding(.leading, Sidebar.width)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(.move(edge: .leading).combined(with: .opacity))

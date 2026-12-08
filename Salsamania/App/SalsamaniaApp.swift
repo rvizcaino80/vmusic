@@ -212,8 +212,9 @@ final class KeyboardMonitor {
                 return nil
             }
             guard !editing else { return event }
-            // Editor de marcas: espacio, I, O, flechas y ⌘Z actúan sobre el editor, no sobre la música que suena.
-            if case .wave = model.panel, let editor = WaveEditor.active, editor.handleKey(event) { return nil }
+            // Editor de onda abierto (marcas de una canción o recorte de un efecto): espacio, I, O, flechas y ⌘Z
+            // actúan sobre el editor, no sobre la música que suena.
+            if model.panel != nil, let editor = WaveEditor.active, editor.handleKey(event) { return nil }
             // ⌘V: si lo copiado es una tarjeta de canción (o su archivo), se abre. Si no, la tecla sigue su curso.
             if event.keyCode == 9, flags.contains(.command), flags.isDisjoint(with: [.control, .option, .shift]), model.pasteSharedSong() {
                 return nil

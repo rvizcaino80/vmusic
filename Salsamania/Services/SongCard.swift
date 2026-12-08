@@ -66,12 +66,22 @@ enum SongCard {
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 
-    /// Busca en una imagen el QR de una tarjeta y devuelve su ficha.
-    static func read(_ image: CGImage) -> SharedSong? {
+    /// Texto de los códigos QR que haya en una imagen.
+    static func texts(_ image: CGImage) -> [String] {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        return request.results?.compactMap(\.payloadStringValue).compactMap { SharedSong(cardPayload: $0) }.first
+        return request.results?.compactMap(\.payloadStringValue) ?? []
+    }
+
+    static func texts(_ image: NSImage) -> [String] {
+        var rect = CGRect(origin: .zero, size: image.size)
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil).map { texts($0) } ?? []
+    }
+
+    /// Busca en una imagen el QR de una tarjeta y devuelve su ficha.
+    static func read(_ image: CGImage) -> SharedSong? {
+        texts(image).compactMap { SharedSong(cardPayload: $0) }.first
     }
 
     static func read(_ image: NSImage) -> SharedSong? {
@@ -207,10 +217,16 @@ extension AppModel {
         showToast("Tarjeta copiada: pégala en el chat")
     }
 
-    /// Busca una tarjeta de canción en una imagen y, si la hay, la abre. Devuelve false si la imagen no es una tarjeta.
+    /// Busca una tarjeta (de canción o de efecto) en una imagen y, si la hay, la abre. Devuelve false si la imagen no es una tarjeta.
     @discardableResult
     func openSharedImage(_ image: NSImage) -> Bool {
-        guard let shared = SongCard.read(image) else { return false }
+        let texts = SongCard.texts(image)
+        // Un efecto se agrega directamente, sin pasar por ningún formulario.
+        if let effect = texts.compactMap({ SharedEffect(cardPayload: $0) }).first {
+            openShared(effect)
+            return true
+        }
+        guard let shared = texts.compactMap({ SharedSong(cardPayload: $0) }).first else { return false }
         openShared(shared)
         return true
     }

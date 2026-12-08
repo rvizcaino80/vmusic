@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import UniformTypeIdentifiers
 
 /// Efectos de ambiente: tarjetas que se lanzan con un clic o con las teclas numéricas.
@@ -13,12 +14,26 @@ struct EffectsPanel: View {
     @State private var volume = 1.0
     @FocusState private var typingEmoji: Bool
     @State private var hovered: String?
+    /// Enlace de YouTube del que sacar el sonido, en vez de un archivo.
+    @State private var link = ""
+    /// Se está bajando el sonido de YouTube.
+    @State private var downloading = false
+    /// Efecto cuyo sonido se está recortando (nil = se ve la rejilla).
+    @State private var trimming: String?
 
     private var board: SoundBoard { model.audio.effects }
 
     private static let frequent = Array("🎉🎊🥳🔥💥⚡️✨🌟🎶🎵🎤🎧🥁🎺🎷🎸🪘📣📯🔔🚨🚀🛸💣🔫👏🙌💃🕺🍾🥂🍻😂🤣😱😎🤩😈👻🤖🐔🐄🦁🐶⏰⏳🏆⚽️❤️💔👑💰🎁🧨🪩").map(String.init)
 
     var body: some View {
+        if let id = trimming, let pad = board.pads.first(where: { $0.id == id }) {
+            EffectTrimView(pad: pad) { trimming = nil }.id(id)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Efectos de ambiente") {
                 Button("Agregar efecto") { startAdding() }
@@ -56,7 +71,7 @@ struct EffectsPanel: View {
             if board.pads.isEmpty {
                 VStack(spacing: 8) {
                     Text("Todavía no hay efectos").font(.gl(.title3).weight(.semibold))
-                    Text("Agrega uno con un nombre, un emoji o una letra y un archivo MP3 o WAV.").foregroundStyle(.secondary)
+                    Text("Agrega uno con un nombre, un emoji o una letra y un archivo MP3 o WAV, o un enlace de YouTube.").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -112,6 +127,8 @@ struct EffectsPanel: View {
             if isHovered {
                 Menu {
                     Button("Editar") { startEditing(pad) }
+                    Button("Recortar sonido") { startTrimming(pad.id) }
+                    Button("Compartir") { model.shareEffect(pad) }
                     Button("Mover antes") { board.move(pad.id, by: -1) }.disabled(index == 0)
                     Button("Mover después") { board.move(pad.id, by: 1) }.disabled(index == board.pads.count - 1)
                     Divider()
@@ -128,6 +145,8 @@ struct EffectsPanel: View {
         .onHover { hovered = $0 ? pad.id : (hovered == pad.id ? nil : hovered) }
         .contextMenu {
             Button("Editar") { startEditing(pad) }
+            Button("Recortar sonido") { startTrimming(pad.id) }
+            Button("Compartir") { model.shareEffect(pad) }
             Button("Mover antes") { board.move(pad.id, by: -1) }.disabled(index == 0)
             Button("Mover después") { board.move(pad.id, by: 1) }.disabled(index == board.pads.count - 1)
             Divider()
@@ -173,7 +192,10 @@ struct EffectsPanel: View {
     // MARK: - Formulario
 
     private var isNew: Bool { editing == "" }
-    private var canSave: Bool { !name.trimmed.isEmpty && (!isNew || file != nil) }
+    /// Vídeo del enlace escrito (nil si no hay enlace o no es de YouTube).
+    private var videoID: String? { Metadata.videoID(from: link) }
+    private var linkIsBad: Bool { !link.trimmed.isEmpty && videoID == nil }
+    private var canSave: Bool { !downloading && !linkIsBad && !name.trimmed.isEmpty && (!isNew || file != nil || videoID != nil) }
 
     private var form: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -199,7 +221,23 @@ struct EffectsPanel: View {
                 Text(file?.lastPathComponent ?? (isNew ? "MP3 o WAV" : "Se conserva el sonido actual"))
                     .foregroundStyle(file == nil ? Ink.gray(0.5) : Ink.gray(0.15)).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Button("Cancelar") { editing = nil }
+            }
+            .disabled(downloading)
+            HStack(spacing: 10) {
+                InputField(placeholder: "O pega un enlace de YouTube", text: $link, onSubmit: save)
+                    .frame(maxWidth: 420)
+                    .disabled(downloading)
+                    .accessibilityLabel("Enlace de YouTube con el sonido")
+                if linkIsBad {
+                    Text("Ese enlace no es de un video de YouTube").foregroundStyle(.red)
+                } else if downloading {
+                    ProgressView().controlSize(.small)
+                    Text("Bajando el sonido…").foregroundStyle(.secondary)
+                } else if videoID != nil {
+                    Text("Se bajará el audio del video y podrás recortarlo.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Cancelar") { editing = nil }.disabled(downloading)
                 Button(isNew ? "Agregar" : "Guardar", action: save)
                     .buttonStyle(PanelButtonStyle(primary: true))
                     .disabled(!canSave)
@@ -271,6 +309,7 @@ struct EffectsPanel: View {
         name = ""
         emoji = "🎉"
         file = nil
+        link = ""
         volume = 1
         editing = ""
     }
@@ -279,8 +318,19 @@ struct EffectsPanel: View {
         name = pad.name
         emoji = pad.emoji
         file = nil
+        link = ""
         volume = pad.volume
         editing = pad.id
+    }
+
+    /// Abre el editor de onda para recortar el sonido de un efecto.
+    private func startTrimming(_ id: String) {
+        guard !downloading else { return }
+        editing = nil
+        board.stop(id)
+        // Sin foco en un campo de texto, para que las teclas del editor funcionen.
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        trimming = id
     }
 
     private func pick() {
@@ -289,11 +339,16 @@ struct EffectsPanel: View {
         panel.allowedContentTypes = [.mp3, .wav]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         file = url
+        link = ""
         if name.trimmed.isEmpty { name = url.deletingPathExtension().lastPathComponent }
     }
 
     private func save() {
         guard canSave, let editing else { return }
+        if let videoID {
+            saveFromYouTube(videoID, editing: editing)
+            return
+        }
         do {
             if editing.isEmpty, let file {
                 try board.add(name: name, emoji: emoji, file: file, volume: volume)
@@ -306,9 +361,76 @@ struct EffectsPanel: View {
         }
     }
 
+    /// Baja el audio del video, lo guarda como sonido del efecto y abre el recorte, que casi siempre hace falta.
+    private func saveFromYouTube(_ videoID: String, editing: String) {
+        let name = name, emoji = emoji, volume = volume
+        downloading = true
+        Task { @MainActor in
+            do {
+                let audio = try await DownloadManager.downloadEffectAudio(videoID: videoID)
+                defer { try? FileManager.default.removeItem(at: audio) }
+                let id: String
+                if editing.isEmpty {
+                    id = try board.add(name: name, emoji: emoji, file: audio, volume: volume, video: videoID)
+                } else {
+                    try board.update(editing, name: name, emoji: emoji, file: audio, volume: volume, video: videoID)
+                    id = editing
+                }
+                downloading = false
+                // Si mientras tanto se cerró el formulario o se abrió otro, no se toca lo que haya en pantalla.
+                if self.editing == editing {
+                    self.editing = nil
+                    startTrimming(id)
+                }
+            } catch {
+                downloading = false
+                model.report(error)
+            }
+        }
+    }
+
     private func confirmRemove(_ pad: SoundBoard.Pad) {
         model.confirm(title: "¿Quitar el efecto «\(pad.name)»?", message: "Se borra también su copia del sonido dentro de la app. El archivo original que elegiste no se toca.",
                       confirm: "Quitar", destructive: true) { board.remove(pad.id) }
+    }
+}
+
+/// Recorte del sonido de un efecto: el mismo editor de onda de las canciones, con marcas de inicio y fin.
+private struct EffectTrimView: View {
+    let pad: SoundBoard.Pad
+    let onDone: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var editor = WaveEditor()
+
+    private var board: SoundBoard { model.audio.effects }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHeader(title: "Recortar: \(pad.name)")
+            WaveEditorView(editor: editor, color: model.theme.waveA,
+                           note: "Un efecto suena como máximo \(Int(SoundBoard.maxSeconds)) segundos a partir del inicio.",
+                           onCancel: onDone, onSave: save)
+        }
+        .padding(20)
+        .onAppear {
+            let url = board.fileURL(for: pad)
+            let duration = (try? AVAudioFile(forReading: url)).map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
+            editor.open(source: WaveEditor.Source(url: url, duration: duration, start: pad.start, end: pad.end),
+                        preview: model.audio.preview, settings: model.settings)
+            // El editor de onda necesita espacio: el panel se ensancha mientras dura el recorte.
+            model.panelExpanded = true
+        }
+        .onDisappear {
+            editor.close()
+            model.panelExpanded = false
+        }
+    }
+
+    private func save() {
+        editor.pause()
+        let marks = editor.marks
+        board.setMarks(pad.id, start: marks.start > 0.01 ? marks.start : nil, end: editor.hasEnd ? marks.end : nil)
+        onDone()
     }
 }
 

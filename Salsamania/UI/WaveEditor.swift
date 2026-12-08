@@ -19,6 +19,26 @@ final class WaveEditor {
         var start: Double
         var end: Double
     }
+    /// Audio que se edita: una canción de la biblioteca o el sonido de un efecto.
+    struct Source {
+        let url: URL
+        var songID: Int64?
+        /// Duración aproximada, hasta que el análisis da la exacta.
+        var duration: Double
+        var start: Double?
+        var end: Double?
+        /// Termina con el crossfade de Ajustes (las canciones, salvo las marcadas para terminar sin él).
+        var fadesOut = false
+        var isSong = false
+        /// Picos ya calculados y en caché (canciones). Sin ellos, salen de la onda en detalle.
+        var peaks: (() -> [Float])?
+
+        static func song(_ song: Song) -> Source {
+            Source(url: song.fileURL, songID: song.id, duration: Double(song.duration), start: song.start, end: song.end,
+                   fadesOut: !song.noCrossfade, isSong: true, peaks: { AudioAnalysis.peaks(for: song) })
+        }
+    }
+
     private enum Grab {
         case mark(Mark)
         case playhead
@@ -27,7 +47,7 @@ final class WaveEditor {
     /// Editor abierto en este momento: el monitor de teclado le pasa las teclas.
     static weak var active: WaveEditor?
 
-    private(set) var song: Song?
+    private(set) var source: Source?
     private(set) var peaks: [Float] = []
     private(set) var detail = WaveDetail(peaks: [], rate: AudioAnalysis.peaksPerSecond)
     /// Cambia cada vez que llega una onda nueva, para saber cuándo hay que redibujarla.
@@ -63,27 +83,33 @@ final class WaveEditor {
 
     // MARK: - Abrir y cerrar
 
-    func open(song: Song, preview: PreviewPlayer, settings: AppSettings) {
+    func open(source: Source, preview: PreviewPlayer, settings: AppSettings) {
         WaveEditor.active = self
         preview.onReachedEnd = { [weak self] source in
             if source == "wave" { self?.playbackEnded() }
         }
         installScrollMonitor()
         // Si el panel vuelve a aparecer, se conserva lo que ya se había editado.
-        guard self.song == nil else { return }
-        self.song = song
+        guard self.source == nil else { return }
+        self.source = source
         self.preview = preview
         self.settings = settings
-        duration = Double(song.duration)
-        marks = Marks(start: song.start ?? 0, end: song.end ?? duration)
-        endIsDefault = song.end == nil
+        duration = max(0, source.duration)
+        marks = Marks(start: source.start ?? 0, end: source.end ?? duration)
+        endIsDefault = source.end == nil
         playhead = marks.start
         viewport.resize(duration: duration)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let peaks = AudioAnalysis.peaks(for: song)
-            DispatchQueue.main.async { self?.setPeaks(peaks) }
-            let detail = AudioAnalysis.detail(url: song.fileURL)
-            DispatchQueue.main.async { self?.setDetail(detail) }
+            if let cached = source.peaks {
+                let peaks = cached()
+                DispatchQueue.main.async { self?.setPeaks(peaks) }
+            }
+            let detail = AudioAnalysis.detail(url: source.url)
+            let derived = source.peaks == nil ? detail.peaks(perSecond: AudioAnalysis.peaksPerSecond) : nil
+            DispatchQueue.main.async {
+                if let derived { self?.peaks = derived }
+                self?.setDetail(detail)
+            }
         }
     }
 
@@ -125,7 +151,7 @@ final class WaveEditor {
     // MARK: - Marcas
 
     /// Hay marca de fin (distinta del final del archivo).
-    var hasEnd: Bool { marks.end < duration - 0.25 }
+    var hasEnd: Bool { marks.end < duration - (source?.isSong == false ? 0.01 : 0.25) }
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
@@ -204,11 +230,11 @@ final class WaveEditor {
     func togglePlay() { isPlaying ? pause() : play() }
 
     func play() {
-        guard let song, let preview else { return }
+        guard let source, let preview else { return }
         testing = nil
         let from = playhead >= marks.end - 0.05 ? marks.start : playhead
         viewport.reveal(from)
-        preview.start(song: song, source: "wave", from: from, stopAt: marks.end)
+        preview.start(url: source.url, songID: source.songID, source: "wave", from: from, stopAt: marks.end)
     }
 
     /// Detiene la escucha. Tras una prueba, el cursor vuelve a donde estaba.
@@ -224,20 +250,21 @@ final class WaveEditor {
     }
 
     /// Fundido con el que un deck termina esta canción: el de Ajustes, o ninguno si termina sin crossfade.
-    var crossfade: Double { song?.noCrossfade == true ? 0 : max(0, settings?.crossfaderTime ?? 0) }
+    /// Los efectos no se funden: terminan en su marca de fin.
+    var crossfade: Double { source?.fadesOut == true ? max(0, settings?.crossfaderTime ?? 0) : 0 }
 
     private func runTest(_ kind: Test) {
-        guard let song, let preview else { return }
+        guard let source, let preview else { return }
         switch kind {
         case .start:
             let stop = min(marks.end, marks.start + 5)
             viewport.reveal(marks.start)
-            preview.start(song: song, source: "wave", from: marks.start, stopAt: stop)
+            preview.start(url: source.url, songID: source.songID, source: "wave", from: marks.start, stopAt: stop)
         case .end:
             let fade = crossfade
             let from = max(marks.start, marks.end - max(5, fade + 3))
             viewport.reveal(from)
-            preview.start(song: song, source: "wave", from: from, stopAt: marks.end, fadeOut: fade)
+            preview.start(url: source.url, songID: source.songID, source: "wave", from: from, stopAt: marks.end, fadeOut: fade)
         }
         testing = preview.isPlaying ? kind : nil
     }

@@ -15,7 +15,15 @@ final class SoundBoard {
         var file: String
         /// Volumen propio del efecto (0…1), que se multiplica por el volumen general.
         var volume: Double = 1
+        /// Recorte del sonido, en segundos del archivo: desde dónde empieza y hasta dónde llega (nil = sin recortar).
+        var start: Double?
+        var end: Double?
+        /// Vídeo de YouTube del que salió el sonido (nil si vino de un archivo). Permite compartirlo en una tarjeta.
+        var video: String?
     }
+
+    /// Duración máxima de un efecto al sonar, en segundos.
+    static let maxSeconds = 30.0
 
     /// Tecla que lanza el efecto de cada posición: 1…9 y 0 para la décima.
     static func keyLabel(at index: Int) -> String? {
@@ -84,7 +92,8 @@ final class SoundBoard {
         pads = saved.compactMap { item in
             guard let id = item["id"], let name = item["name"], let emoji = item["emoji"], let file = item["file"] else { return nil }
             let volume = item["volume"].flatMap(Double.init).map { min(1, max(0, $0)) } ?? 1
-            return Pad(id: id, emoji: emoji, name: name, file: file, volume: volume)
+            return Pad(id: id, emoji: emoji, name: name, file: file, volume: volume,
+                       start: item["start"].flatMap(Double.init), end: item["end"].flatMap(Double.init), video: item["video"])
         }
         applyVolume()
         installFactoryPads()
@@ -119,7 +128,13 @@ final class SoundBoard {
     }
 
     private func persist() {
-        let items = pads.map { ["id": $0.id, "name": $0.name, "emoji": $0.emoji, "file": $0.file, "volume": String($0.volume)] }
+        let items = pads.map { pad -> [String: String] in
+            var item = ["id": pad.id, "name": pad.name, "emoji": pad.emoji, "file": pad.file, "volume": String(pad.volume)]
+            if let start = pad.start { item["start"] = String(start) }
+            if let end = pad.end { item["end"] = String(end) }
+            if let video = pad.video { item["video"] = video }
+            return item
+        }
         UserDefaults.standard.set(items, forKey: Self.storageKey)
     }
 
@@ -137,21 +152,42 @@ final class SoundBoard {
         return name
     }
 
-    /// Crea un efecto nuevo con su sonido.
-    func add(name: String, emoji: String, file source: URL, volume: Double = 1) throws {
+    /// Crea un efecto nuevo con su sonido. Devuelve su identificador.
+    @discardableResult
+    func add(name: String, emoji: String, file source: URL, volume: Double = 1, video: String? = nil,
+             start: Double? = nil, end: Double? = nil) throws -> String {
         let stored = try importFile(source)
-        pads.append(Pad(id: UUID().uuidString, emoji: emoji, name: name.trimmed, file: stored, volume: min(1, max(0, volume))))
+        let id = UUID().uuidString
+        pads.append(Pad(id: id, emoji: emoji, name: name.trimmed, file: stored, volume: min(1, max(0, volume)), start: start, end: end, video: video))
+        persist()
+        return id
+    }
+
+    /// Archivo de sonido de un efecto, dentro de la carpeta de la app.
+    func fileURL(for pad: Pad) -> URL { Self.folder.appendingPathComponent(pad.file) }
+
+    /// Guarda el recorte de un efecto (nil = desde el principio / hasta el final del archivo).
+    func setMarks(_ id: String, start: Double?, end: Double?) {
+        guard let index = pads.firstIndex(where: { $0.id == id }) else { return }
+        stop(id)
+        pads[index].start = start
+        pads[index].end = end
+        cache[id] = nil
         persist()
     }
 
     /// Cambia nombre, emoji y, si se da, el sonido de un efecto existente.
-    func update(_ id: String, name: String, emoji: String, file source: URL?, volume: Double? = nil) throws {
+    func update(_ id: String, name: String, emoji: String, file source: URL?, volume: Double? = nil, video: String? = nil) throws {
         guard let index = pads.firstIndex(where: { $0.id == id }) else { return }
         if let source {
             stop(id)
             let stored = try importFile(source)
             try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(pads[index].file))
             pads[index].file = stored
+            // El recorte era del sonido anterior.
+            pads[index].start = nil
+            pads[index].end = nil
+            pads[index].video = video
             cache[id] = nil
         }
         pads[index].name = name.trimmed
@@ -241,17 +277,22 @@ final class SoundBoard {
 
     private func buffer(for pad: Pad) -> AVAudioPCMBuffer? {
         if let hit = cache[pad.id] { return hit }
-        let result = load(Self.folder.appendingPathComponent(pad.file))
+        let result = load(Self.folder.appendingPathComponent(pad.file), start: pad.start, end: pad.end)
         cache[pad.id] = result
         return result
     }
 
-    /// Lee un archivo propio y lo convierte al formato del reproductor (máx. 30 s).
-    private func load(_ url: URL) -> AVAudioPCMBuffer? {
+    /// Lee un archivo propio, solo el tramo entre las marcas, y lo convierte al formato del reproductor (máx. 30 s).
+    private func load(_ url: URL, start: Double? = nil, end: Double? = nil) -> AVAudioPCMBuffer? {
         guard let file = try? AVAudioFile(forReading: url) else { return nil }
         let source = file.processingFormat
-        let frames = AVAudioFrameCount(min(Double(file.length), source.sampleRate * 30))
+        let first = min(file.length, AVAudioFramePosition(max(0, start ?? 0) * source.sampleRate))
+        let last = min(file.length, end.map { AVAudioFramePosition(max(0, $0) * source.sampleRate) } ?? file.length)
+        let frames = AVAudioFrameCount(min(Double(max(0, last - first)), source.sampleRate * Self.maxSeconds))
+        file.framePosition = first
         guard frames > 0, let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames), (try? file.read(into: input, frameCount: frames)) != nil else { return nil }
+        // Un corte en mitad de la onda suena como un chasquido: se suaviza con un fundido de 5 ms en el borde recortado.
+        Self.soften(input, head: first > 0, tail: last < file.length)
         if source == format { return input }
         guard let converter = AVAudioConverter(from: source, to: format) else { return nil }
         let capacity = AVAudioFrameCount(Double(input.frameLength) * format.sampleRate / source.sampleRate) + 1024
@@ -268,5 +309,20 @@ final class SoundBoard {
             return input
         }
         return error == nil && output.frameLength > 0 ? output : nil
+    }
+
+    private static func soften(_ buffer: AVAudioPCMBuffer, head: Bool, tail: Bool) {
+        guard head || tail, let channels = buffer.floatChannelData else { return }
+        let total = Int(buffer.frameLength)
+        let ramp = min(total / 2, Int(buffer.format.sampleRate * 0.005))
+        guard ramp > 1 else { return }
+        for channel in 0..<Int(buffer.format.channelCount) {
+            let samples = channels[channel]
+            for i in 0..<ramp {
+                let gain = Float(i) / Float(ramp)
+                if head { samples[i] *= gain }
+                if tail { samples[total - 1 - i] *= gain }
+            }
+        }
     }
 }

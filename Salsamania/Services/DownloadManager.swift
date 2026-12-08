@@ -240,6 +240,48 @@ final class DownloadManager {
         }
     }
 
+    /// Baja con yt-dlp el audio original de un vídeo a la carpeta de trabajo y devuelve el archivo.
+    private static func fetchSource(videoID: String, into work: URL, ytdlp: URL, ffmpeg: URL) async throws -> URL {
+        var args = ["--no-playlist"]
+        if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
+        // Caché propia y vacía en cada descarga: con una compartida y `--rm-cache-dir`, dos descargas
+        // simultáneas intentaban borrarla a la vez y una de ellas fallaba.
+        args += ["-f", "bestaudio/best", "-o", work.appendingPathComponent("%(id)s.%(ext)s").path,
+                 "--cache-dir", work.appendingPathComponent("cache").path, "-i",
+                 "--ffmpeg-location", ffmpeg.deletingLastPathComponent().path, "https://www.youtube.com/watch?v=\(videoID)"]
+        let result = try await Tools.run(ytdlp, args)
+        guard let source = (try? FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?
+            .first(where: { $0.lastPathComponent.hasPrefix(videoID) && $0.pathExtension != "part" }) else {
+            let detail = String(result.stderr.trimmed.suffix(400))
+            throw ToolError(message: detail.isEmpty ? "No se pudo descargar el audio" : detail)
+        }
+        return source
+    }
+
+    /// Minutos de audio que se conservan al bajar el sonido de un efecto.
+    static let effectMinutes = 10
+
+    /// Baja el audio de un vídeo para usarlo como sonido de un efecto: tal cual, sin recortar silencios ni
+    /// tocar la ganancia (el recorte lo hace el usuario con las marcas). Devuelve un archivo temporal M4A
+    /// que el llamador debe borrar; de vídeos largos se queda con los primeros minutos.
+    static func downloadEffectAudio(videoID: String) async throws -> URL {
+        let fm = FileManager.default
+        let ytdlp = try Tools.require("yt-dlp")
+        let ffmpeg = try Tools.require("ffmpeg")
+        let work = fm.temporaryDirectory.appendingPathComponent("salsamania-fx-\(UUID().uuidString)")
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let source = try await fetchSource(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg)
+        let dest = fm.temporaryDirectory.appendingPathComponent("salsamania-fx-\(UUID().uuidString).m4a")
+        let convert = try await Tools.run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", source.path, "-vn",
+                                                   "-t", String(effectMinutes * 60), "-c:a", "aac", "-b:a", "192k", dest.path])
+        guard convert.status == 0, fm.fileExists(atPath: dest.path) else {
+            try? fm.removeItem(at: dest)
+            throw ToolError(message: "No se pudo convertir el audio: \(String(convert.stderr.trimmed.suffix(300)))")
+        }
+        return dest
+    }
+
     /// Descarga el audio, lo convierte a MP3 192k recortando silencios y normaliza la ganancia.
     static func download(videoID: String, folder: String, saveAs name: String? = nil) async throws -> URL {
         let fm = FileManager.default
@@ -249,19 +291,7 @@ final class DownloadManager {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
-        var args = ["--no-playlist"]
-        if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
-        // Caché propia y vacía en cada descarga: con una compartida y `--rm-cache-dir`, dos descargas
-        // simultáneas intentaban borrarla a la vez y una de ellas fallaba.
-        args += ["-f", "bestaudio/best", "-o", work.appendingPathComponent("%(id)s.%(ext)s").path,
-                 "--cache-dir", work.appendingPathComponent("cache").path, "-i",
-                 "--ffmpeg-location", ffmpeg.deletingLastPathComponent().path, "https://www.youtube.com/watch?v=\(videoID)"]
-        let result = try await Tools.run(ytdlp, args)
-        guard let source = (try? fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?
-            .first(where: { $0.lastPathComponent.hasPrefix(videoID) && $0.pathExtension != "part" }) else {
-            let detail = String(result.stderr.trimmed.suffix(400))
-            throw ToolError(message: detail.isEmpty ? "No se pudo descargar la canción" : detail)
-        }
+        let source = try await fetchSource(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg)
 
         let folderURL = Paths.musicDir.appendingPathComponent(folder)
         try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)

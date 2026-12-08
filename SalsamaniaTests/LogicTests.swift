@@ -341,6 +341,22 @@ final class MixLogicTests: XCTestCase {
         XCTAssertThrowsError(try SharedSong.decode(Data(#"{"salsamania":99,"video":"abcdefghijk","titulo":"Del futuro"}"#.utf8)))
     }
 
+    func testSharedEffectRoundTrip() throws {
+        // Tarjeta: lleva el vídeo y el recorte, con un prefijo que no se confunde con el de una canción.
+        let card = SharedEffect(name: "Aplausos ñ", emoji: "👏", volume: 0.8, video: "abcdefghijk", start: 1.25, end: 4.5)
+        let text = card.cardPayload()
+        XCTAssertTrue(text.allSatisfy(\.isASCII))
+        XCTAssertEqual(SharedEffect(cardPayload: text), card)
+        XCTAssertNil(SharedSong(cardPayload: text))
+        XCTAssertNil(SharedEffect(cardPayload: SharedSong(videoID: "abcdefghijk", title: "Canción", artists: []).cardPayload()))
+
+        // Archivo: lleva el sonido dentro; el de una canción no se toma por un efecto.
+        let file = SharedEffect(name: "Bocina", emoji: "B", volume: 0.5, audio: Data([1, 2, 3]))
+        XCTAssertEqual(try SharedEffect.decodeFile(file.encodedFile()), file)
+        XCTAssertNil(try SharedEffect.decodeFile(SharedSong(videoID: "abcdefghijk", title: "Canción", artists: []).encoded()))
+        XCTAssertThrowsError(try SharedEffect.decodeFile(Data(#"{"salsamania":1,"tipo":"efecto","nombre":"Sin sonido"}"#.utf8)))
+    }
+
     func testSongCardPayloadRoundTrip() {
         let original = SharedSong(videoID: "abcdefghijk", title: "Canción con tildes", artists: ["Uno", "Dos"], cantante: "Alguien",
                                   tags: ["salsa"], start: 12.5, end: 200, speed: -3, noCrossfade: true, note: "No viaja en la tarjeta")
@@ -548,5 +564,6 @@ final class PlaylistEditingTests: XCTestCase {
         XCTAssertEqual(range.max, 0.9)
         XCTAssertEqual(WaveViewport.tickLabel(61.25, step: 0.05), "1:01.25")
         XCTAssertEqual(WaveViewport.tickStep(scale: 5), 30)
+        XCTAssertEqual(detail.peaks(perSecond: 5), [0.5, 0.9])
     }
 }

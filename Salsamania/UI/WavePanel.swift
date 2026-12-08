@@ -14,22 +14,45 @@ struct WavePanel: View {
             PanelHeader(title: song.map { "Marcas: \($0.name)" } ?? "Marcas")
             if let song {
                 Text(song.artistsJoined).foregroundStyle(.secondary)
-                overview.frame(height: 44)
-                waveArea.frame(maxHeight: .infinity)
-                transportRow
-                testRow
-                Text("Arrastra los recuadros rojos para mover el inicio y el fin; haz clic o arrastra sobre la onda para mover el cursor de escucha. Zoom: pellizco o ⌘ + rueda. Teclas: espacio reproduce, I y O ponen el inicio y el fin en el cursor, ← → mueven la marca resaltada 10 ms (con ⇧, 100 ms) y ⌘Z deshace. Suena por la salida secundaria.")
-                    .font(.gl(.caption)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                WaveEditorView(editor: editor, color: model.theme.waveA, onCancel: { model.closeDetail() }, onSave: save)
             } else {
                 Text("La canción ya no existe.").foregroundStyle(.secondary)
             }
         }
         .padding(20)
         .onAppear {
-            if let song { editor.open(song: song, preview: model.audio.preview, settings: model.settings) }
+            if let song { editor.open(source: .song(song), preview: model.audio.preview, settings: model.settings) }
         }
         .onDisappear { editor.close() }
+    }
+
+    private func save() {
+        editor.pause()
+        let marks = editor.marks
+        model.saveMarkers(songID: songID, start: marks.start > 0.01 ? marks.start : nil, end: editor.hasEnd ? marks.end : nil)
+    }
+}
+
+/// Editor de onda: vista general, tramo ampliado con las marcas y controles de escucha y zoom.
+/// Lo usan el panel de marcas de una canción y el recorte de un efecto.
+struct WaveEditorView: View {
+    @Bindable var editor: WaveEditor
+    let color: Color
+    /// Texto extra al final de la ayuda.
+    var note = ""
+    let onCancel: () -> Void
+    let onSave: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            overview.frame(height: 44)
+            waveArea.frame(maxHeight: .infinity)
+            transportRow
+            testRow
+            Text("Arrastra los recuadros rojos para mover el inicio y el fin; haz clic o arrastra sobre la onda para mover el cursor de escucha. Zoom: pellizco o ⌘ + rueda. Teclas: espacio reproduce, I y O ponen el inicio y el fin en el cursor, ← → mueven la marca resaltada 10 ms (con ⇧, 100 ms) y ⌘Z deshace. Suena por la salida secundaria.\(note.isEmpty ? "" : " " + note)")
+                .font(.gl(.caption)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         .onChange(of: editor.position) { old, new in editor.playbackMoved(from: old, to: new) }
     }
 
@@ -47,7 +70,7 @@ struct WavePanel: View {
             let duration = editor.duration
             ZStack(alignment: .topLeading) {
                 WaveformView(peaks: editor.peaks, duration: duration, position: 0, start: editor.marks.start, end: editor.marks.end,
-                             color: model.theme.waveA, onSeek: nil, showsCursor: false)
+                             color: color, onSeek: nil, showsCursor: false)
                     .allowsHitTesting(false)
                 if duration > 0, width > 0 {
                     let viewport = editor.viewport
@@ -80,8 +103,7 @@ struct WavePanel: View {
             let top = WaveMetrics.ruler
             ZStack(alignment: .topLeading) {
                 // La onda solo se redibuja al cambiar el zoom, el desplazamiento o los datos; no con el cursor ni las marcas.
-                EquatableView(content: WaveCanvas(detail: editor.detail, version: editor.detailVersion, viewport: viewport,
-                                                  color: model.theme.waveA))
+                EquatableView(content: WaveCanvas(detail: editor.detail, version: editor.detailVersion, viewport: viewport, color: color))
                 // Zonas que quedan fuera de las marcas.
                 let startX = min(width, max(0, CGFloat(viewport.x(editor.marks.start))))
                 if startX > 0 {
@@ -97,7 +119,7 @@ struct WavePanel: View {
                 if cursorX >= -2, cursorX <= width + 2 {
                     Rectangle().fill(Color.white).frame(width: 2, height: height).offset(x: cursorX - 1)
                         .accessibilityLabel("Cursor de escucha")
-                        .accessibilityValue(Self.precise(editor.position))
+                        .accessibilityValue(WaveEditorView.precise(editor.position))
                 }
             }
             .frame(width: width, height: height, alignment: .topLeading)
@@ -138,7 +160,7 @@ struct WavePanel: View {
                 }
                 .offset(x: isStart ? x : x - flagWidth, y: WaveMetrics.ruler)
                 .accessibilityLabel("Marca de \(isStart ? "inicio" : "fin")")
-                .accessibilityValue(Self.precise(editor.time(of: mark)))
+                .accessibilityValue(WaveEditorView.precise(editor.time(of: mark)))
         }
     }
 
@@ -151,11 +173,11 @@ struct WavePanel: View {
             } label: {
                 Label(editor.isPlaying ? "Pausar" : "Reproducir", systemImage: editor.isPlaying ? "pause.fill" : "play.fill")
             }
-            Text("\(Self.precise(editor.position)) / \(Self.precise(editor.duration))").monospacedDigit()
+            Text("\(WaveEditorView.precise(editor.position)) / \(WaveEditorView.precise(editor.duration))").monospacedDigit()
             Divider().frame(height: 18)
-            Text("Inicio \(Self.precise(editor.marks.start))").monospacedDigit()
+            Text("Inicio \(WaveEditorView.precise(editor.marks.start))").monospacedDigit()
             Button("Aquí") { editor.setHere(.start) }.tip("Poner el inicio en la posición del cursor (tecla I)")
-            Text("Fin \(Self.precise(editor.marks.end))").monospacedDigit()
+            Text("Fin \(WaveEditorView.precise(editor.marks.end))").monospacedDigit()
             Button("Aquí") { editor.setHere(.end) }.tip("Poner el fin en la posición del cursor (tecla O)")
             Button("Quitar marcas") { editor.clearMarks() }
             Button {
@@ -171,8 +193,8 @@ struct WavePanel: View {
             }
             .disabled(!editor.canRedo).tip("Rehacer (⇧⌘Z)").accessibilityLabel("Rehacer")
             Spacer()
-            Button("Cancelar") { model.closeDetail() }
-            Button("Guardar") { save() }.keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
+            Button("Cancelar", action: onCancel)
+            Button("Guardar", action: onSave).keyboardShortcut(.defaultAction).buttonStyle(PanelButtonStyle(primary: true))
         }
     }
 
@@ -192,8 +214,10 @@ struct WavePanel: View {
             .tip("Escuchar los últimos segundos antes de la marca de fin, apagándose como lo hará el deck")
             Toggle("Repetir", isOn: $editor.loop).toggleStyle(.checkbox)
                 .tip("Repetir la prueba en bucle. Cada vuelta usa las marcas como estén en ese momento.")
-            Text(editor.crossfade > 0 ? "El final se apaga en \(Int(editor.crossfade.rounded())) s, como al mezclar." : "El final termina de golpe, sin crossfade.")
-                .font(.gl(.caption)).foregroundStyle(.secondary)
+            if editor.source?.isSong == true {
+                Text(editor.crossfade > 0 ? "El final se apaga en \(Int(editor.crossfade.rounded())) s, como al mezclar." : "El final termina de golpe, sin crossfade.")
+                    .font(.gl(.caption)).foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Ver todo") { editor.viewport.fit() }.disabled(editor.viewport.fitted)
             Button {
@@ -212,11 +236,6 @@ struct WavePanel: View {
         }
     }
 
-    private func save() {
-        editor.pause()
-        let marks = editor.marks
-        model.saveMarkers(songID: songID, start: marks.start > 0.01 ? marks.start : nil, end: editor.hasEnd ? marks.end : nil)
-    }
 }
 
 /// Onda del tramo visible, con la regla de tiempo arriba. Dibuja una columna por píxel a partir del

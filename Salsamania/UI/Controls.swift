@@ -582,7 +582,7 @@ struct CoverOverlay: View {
     }
 }
 
-/// Ventana con la tarjeta de una canción, para copiarla y pegarla en un chat. Esc o un clic fuera la cierran.
+/// Ventana con la tarjeta de una canción o de un efecto, para copiarla y pegarla en un chat. Esc o un clic fuera la cierran.
 struct ShareCardOverlay: View {
     let card: ShareCard
     let model: AppModel
@@ -596,7 +596,7 @@ struct ShareCardOverlay: View {
                 Image(nsImage: card.image).resizable().interpolation(.high).scaledToFit()
                     .frame(width: 440, height: 440)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .accessibilityLabel("Tarjeta de la canción \(card.title)")
+                    .accessibilityLabel("Tarjeta de \(card.title)")
                 Text("Cópiala y pégala en el chat. Quien la reciba la suelta en su Salsamanía, o la copia y la pega ahí.")
                     .foregroundStyle(Ink.gray(0.4)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

@@ -104,7 +104,13 @@ extension AppModel {
     /// Abre el archivo de una canción compartida.
     func openSharedSong(_ url: URL) {
         do {
-            openShared(try SharedSong.decode(Data(contentsOf: url)))
+            let data = try Data(contentsOf: url)
+            // El mismo tipo de archivo lleva canciones y efectos de sonido.
+            if let effect = try SharedEffect.decodeFile(data) {
+                openShared(effect)
+            } else {
+                openShared(try SharedSong.decode(data))
+            }
         } catch {
             report(error)
         }

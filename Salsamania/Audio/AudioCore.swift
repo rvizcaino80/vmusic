@@ -35,8 +35,13 @@ final class PreviewPlayer {
     /// `fadeOut` apaga el sonido de forma lineal en los últimos segundos antes de `stopAt`, igual que
     /// hace un deck al mezclar: sirve para oír cómo quedará el final de la canción.
     func start(song: Song, source: String, ratio: Double? = nil, from: Double? = nil, stopAt: Double? = nil, fadeOut: Double = 0) {
+        start(url: song.fileURL, songID: song.id, source: source, ratio: ratio, from: from ?? song.start ?? 0, stopAt: stopAt, fadeOut: fadeOut)
+    }
+
+    /// Igual, para cualquier archivo de audio (por ejemplo el sonido de un efecto, que no es una canción).
+    func start(url: URL, songID: Int64?, source: String, ratio: Double? = nil, from: Double = 0, stopAt: Double? = nil, fadeOut: Double = 0) {
         stop()
-        guard let file = try? AVAudioFile(forReading: song.fileURL) else {
+        guard let file = try? AVAudioFile(forReading: url) else {
             NSSound.beep()
             return
         }
@@ -47,7 +52,7 @@ final class PreviewPlayer {
             format = fmt
         }
         let duration = Double(file.length) / fmt.sampleRate
-        var startSec = from ?? song.start ?? 0
+        var startSec = from
         if let ratio, ratio > 0, ratio < 1 { startSec = ratio * duration }
         let frame = min(max(0, AVAudioFramePosition(startSec * fmt.sampleRate)), file.length - 1)
         guard file.length - frame > 0 else { return }
@@ -63,7 +68,7 @@ final class PreviewPlayer {
         self.file = file
         self.segmentStart = frame
         self.stopAt = stopAt
-        self.songID = song.id
+        self.songID = songID
         self.source = source
         self.position = startSec
         self.duration = duration

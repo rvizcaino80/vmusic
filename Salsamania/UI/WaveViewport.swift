@@ -133,6 +133,16 @@ struct WaveDetail {
         self.mins = peaks.map { -$0 }
     }
 
+    /// Picos de amplitud (0…1) a menor resolución, para la vista general.
+    func peaks(perSecond target: Double) -> [Float] {
+        guard !mins.isEmpty, target > 0, rate > 0 else { return [] }
+        let count = Int((duration * target).rounded(.up))
+        return (0..<count).map { index in
+            let range = self.range(from: Double(index) / target, to: Double(index + 1) / target)
+            return Swift.max(range.max, -range.min)
+        }
+    }
+
     /// Mínimo y máximo de la señal entre dos instantes.
     func range(from t0: Double, to t1: Double) -> (min: Float, max: Float) {
         let count = mins.count

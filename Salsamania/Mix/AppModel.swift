@@ -107,6 +107,8 @@ final class AppModel {
     var pendingShared: SharedSong?
     /// Tarjeta de canción que se está mostrando para copiarla (nil si no hay ninguna a la vista).
     var shareCard: ShareCard?
+    /// Efectos compartidos cuyo sonido se está bajando ahora, para no bajarlos dos veces.
+    var incomingEffects: Set<String> = []
     /// Canción cuya portada se muestra en grande (nil si no hay ninguna a la vista).
     var coverSong: Song? {
         didSet { if coverSong == nil { coverPreview = nil } }
@@ -185,6 +187,10 @@ final class AppModel {
 
     /// Cierra un panel de detalle (info, marcas, edición en lote) y vuelve a lo que había antes:
     /// la biblioteca si se abrió desde ella, o la ventana principal si se abrió desde un deck.
+    /// Un panel estrecho pide el ancho de los anchos mientras muestra algo que lo necesita
+    /// (el recorte de un efecto, que es un editor de onda).
+    var panelExpanded = false
+
     func closeDetail() {
         panel = panelBeforeDetail
         panelBeforeDetail = nil
