@@ -183,6 +183,13 @@ final class RemoteControl {
             "queue": mixer.queue.map { ["e": $0.id.uuidString, "id": $0.song.id] as [String: Any] },
         ]
         if let label = mixer.undoLabel { out["undo"] = label }
+        out["volume"] = Int((model.audio.volume * 100).rounded())
+        out["decks"] = model.audio.decks.map { deck -> [String: Any] in
+            var item: [String: Any] = ["name": deck.name, "canLoad": mixer.canLoad(into: deck)]
+            if deck.status.isSounding { item["busy"] = "sonando" } else if deck.status == .loading { item["busy"] = "cargando" }
+            return item
+        }
+        if let target = mixer.deckForNext { out["nextDeck"] = target.name }
         let effects = model.audio.effects
         out["effects"] = effects.pads.map { ["id": $0.id, "emoji": $0.emoji, "name": $0.name, "on": effects.playing[$0.id] != nil] as [String: Any] }
         if let deck, let song = deck.song {
@@ -242,6 +249,26 @@ final class RemoteControl {
         case "move":
             guard let id = entry(), let to = int("to") else { return "Falta la fila" }
             mixer.move(entry: id, to: Int(to))
+        case "volume":
+            guard let value = (body["value"] as? NSNumber)?.doubleValue else { return "Falta el volumen" }
+            model.audio.volume = min(1, max(0, value / 100))
+        case "loadNext":
+            // A continuación: en el deck que sonará después. Si ese deck no admite carga ahora, queda la primera de la cola.
+            if let id = entry() {
+                if let deck = mixer.deckForNext { mixer.load(entry: id, into: deck, previousFirst: true) } else { mixer.move(entry: id, to: 0) }
+            } else {
+                guard let song = songs().first else { return "Esa canción ya no está en la biblioteca" }
+                if let deck = mixer.deckForNext { mixer.load(song, into: deck) } else { mixer.add([song], mode: .prepend) }
+            }
+        case "loadDeck":
+            guard let deck = model.audio.decks.first(where: { $0.name == body["deck"] as? String }) else { return "Falta el deck" }
+            guard mixer.canLoad(into: deck) else { return "El deck \(deck.name) está \(deck.status == .loading ? "cargando" : "sonando")" }
+            if let id = entry() {
+                mixer.load(entry: id, into: deck)
+            } else {
+                guard let song = songs().first else { return "Esa canción ya no está en la biblioteca" }
+                mixer.load(song, into: deck)
+            }
         case "effect":
             // Igual que en el panel: si el efecto ya está sonando, lo corta.
             guard let pad = model.audio.effects.pads.first(where: { $0.id == body["id"] as? String }) else { return "Ese efecto ya no existe" }

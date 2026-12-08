@@ -56,6 +56,9 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bord
 .transport svg { width: 30px; height: 30px; fill: var(--text); }
 .transport .big { width: 78px; height: 78px; border-radius: 50%; background: var(--accent); place-items: center; }
 .transport .big svg { width: 36px; height: 36px; fill: #fff; }
+.volume { display: flex; align-items: center; gap: 12px; margin: 18px 4px 0; }
+.volume svg { width: 22px; height: 22px; fill: var(--dim); flex: none; }
+.volume span { width: 52px; white-space: nowrap; text-align: right; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; flex: none; }
 .upnext { margin-top: 22px; text-align: left; background: var(--card); border-radius: 14px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; }
 .upnext .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--violet); }
 .thumb { width: 44px; height: 44px; border-radius: 8px; background: #22222b; flex: none; object-fit: cover; }
@@ -128,6 +131,11 @@ nav button.on { color: var(--accent); }
       <button id="mix" aria-label="Mezclar ya con la siguiente"><svg viewBox="0 0 24 24"><path d="M3 7h4.5c2.2 0 3.5 1 4.6 3.1l1.8 3.6c.7 1.5 1.5 2.3 3.1 2.3h1.2l-1.6-1.6 1.4-1.4L22 17l-4 4-1.4-1.4 1.6-1.6H17c-2.4 0-3.7-1.2-4.9-3.4l-1.8-3.6C9.6 9.600 8.900 9 7.500 9H3zM17 7h1.200l-1.600 1.600L18 10l4-4-4-4-1.400 1.400L18.200 5H17c-1.900 0-3.100.800-4.100 2.200l1.100 2.100C14.700 7.800 15.500 7 17 7zM3 15h4.500c.900 0 1.500-.300 2-1l1.100 2.100c-.800.600-1.800.900-3.100.900H3z"/></svg>Mezclar</button>
       <button id="toggle" class="big" aria-label="Reproducir o pausar"><svg viewBox="0 0 24 24" id="toggleIcon"><path d="M8 5v14l11-7z"/></svg></button>
       <button id="next" aria-label="Cortar y pasar a la siguiente"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7-11 7z"/></svg>Siguiente</button>
+    </div>
+    <div class="volume">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 4V6L7 10zm12.500 2a4 4 0 0 0-2-3.500v7a4 4 0 0 0 2-3.500zM13.500 4.200v2.100a6 6 0 0 1 0 11.400v2.100a8 8 0 0 0 0-15.600z"/></svg>
+      <input type="range" id="volume" min="0" max="100" step="1" value="100" aria-label="Volumen de Salsamanía">
+      <span id="volumeText">100 %</span>
     </div>
     <div class="upnext" id="upnext" hidden>
       <img class="thumb" id="nextThumb" alt="">
@@ -259,6 +267,7 @@ function apply(next) {
   $('upnext').hidden = !up;
   if (up) { $('nextTitle').textContent = up.name; $('nextArtist').textContent = up.artist; setThumb($('nextThumb'), up); }
   $('undo').hidden = !state.undo;
+  if (!volumeBusy && state.volume != null) showVolume(state.volume);
   renderQueue();
   renderEffects();
 }
@@ -298,6 +307,27 @@ $('seek').addEventListener('input', e => {
   if (state && state.now) { $('elapsed').textContent = fmt(e.target.value - state.now.start); $('remaining').textContent = '-' + fmt(state.now.end - e.target.value); }
 });
 $('seek').addEventListener('change', e => { dragging = false; cmd({ cmd: 'seek', pos: +e.target.value }); });
+// Volumen propio de Salsamanía. Mientras se arrastra se envía como mucho diez veces por segundo.
+let volumeBusy = false, volumeSent = 0, volumeTimer;
+function showVolume(value) { const r = $('volume'); r.value = value; fill(r); $('volumeText').textContent = value + ' %'; }
+function sendVolume() { volumeSent = performance.now(); cmd({ cmd: 'volume', value: +$('volume').value }); }
+$('volume').addEventListener('input', e => {
+  volumeBusy = true; showVolume(+e.target.value);
+  clearTimeout(volumeTimer);
+  const wait = 100 - (performance.now() - volumeSent);
+  if (wait <= 0) sendVolume(); else volumeTimer = setTimeout(sendVolume, wait);
+});
+$('volume').addEventListener('change', () => { clearTimeout(volumeTimer); sendVolume(); setTimeout(() => volumeBusy = false, 400); });
+
+// Opciones para llevar una canción a un deck. `target` es {ids:[…]} para la biblioteca o {entry:…} para una fila de la cola.
+function deckOptions(target) {
+  const decks = (state && state.decks) || [];
+  return [
+    ['Poner a continuación' + (state && state.nextDeck ? ' (' + state.nextDeck + ')' : ''), () => cmd({ cmd: 'loadNext', ...target })],
+    ...decks.map(d => ['Cargar en deck ' + d.name + (d.canLoad ? '' : ' · ' + (d.busy || 'ocupado')), () => cmd({ cmd: 'loadDeck', deck: d.name, ...target }), '', !d.canLoad]),
+  ];
+}
+
 $('toggle').onclick = () => cmd({ cmd: 'toggle' });
 $('next').onclick = () => cmd({ cmd: 'next' });
 $('mix').onclick = () => cmd({ cmd: 'mix' });
@@ -326,6 +356,7 @@ function renderQueue() {
   const rows = state.queue.map((q, i) => {
     const song = byID.get(q.id), row = songRow(song, i);
     row.onclick = () => sheet(song, [
+      ...deckOptions({ entry: q.e }),
       i > 0 && ['Pasar al principio', () => cmd({ cmd: 'move', entry: q.e, to: 0 })],
       i > 0 && ['Subir una posición', () => cmd({ cmd: 'move', entry: q.e, to: i - 1 })],
       i < state.queue.length - 1 && ['Bajar una posición', () => cmd({ cmd: 'move', entry: q.e, to: i + 2 })],
@@ -355,7 +386,7 @@ function renderLibrary() {
   const rows = found.slice(0, LIMIT).map(song => {
     const row = songRow(song);
     row.onclick = () => sheet(song, [
-      ['Poner como siguiente', () => cmd({ cmd: 'add', ids: [song.id], mode: 'next' })],
+      ...deckOptions({ ids: [song.id] }),
       ['Agregar al final de la cola', () => cmd({ cmd: 'add', ids: [song.id], mode: 'end' })],
       ['Pre-escuchar en este teléfono', () => listen(song)],
       ['Reproducir ahora', () => confirmSheet('Se corta lo que suena y la cola se reemplaza por esta canción.', 'Reproducir ahora',
@@ -417,8 +448,9 @@ function sheet(song, options, wrap) {
   const box = $('sheet');
   const who = el('div', 'who');
   who.append(el('div', 't one', song ? song.name : 'Canción'), el('div', wrap ? 'dim' : 'dim one', song ? song.artist : ''));
-  const buttons = options.filter(Boolean).map(([label, action, kind]) => {
+  const buttons = options.filter(Boolean).map(([label, action, kind, disabled]) => {
     const b = el('button', 'opt' + (kind ? ' ' + kind : ''), label);
+    b.disabled = !!disabled;
     b.onclick = () => { closeSheet(); action(); };
     return b;
   });

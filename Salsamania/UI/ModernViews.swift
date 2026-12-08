@@ -404,8 +404,8 @@ struct ModernMixBar: View {
                     // Los dos textos ocupan lo mismo: el botón no cambia de ancho al pulsar Opción.
                     if !compact {
                         ZStack {
-                            Text("Mezclar ahora").opacity(skip ? 0 : 1)
-                            Text("Saltar ahora").opacity(skip ? 1 : 0)
+                            Text("Mezclar").opacity(skip ? 0 : 1)
+                            Text("Saltar").opacity(skip ? 1 : 0)
                         }
                         .font(.gl(.body).weight(.medium))
                         .lineLimit(1).fixedSize()
@@ -420,8 +420,8 @@ struct ModernMixBar: View {
             .disabled(!mixer.canNext)
             // Durante la mezcla el botón se va llenando de izquierda a derecha.
             .background(MixFill(mixer: mixer, color: theme.primary))
-            .tip("Mezclar ahora: empieza ya el crossfade hacia la siguiente canción. Con ⌥ pulsada, «Saltar ahora»: pasa a la siguiente de golpe, sin crossfade.")
-            .accessibilityLabel(skip ? "Saltar ahora" : "Mezclar ahora")
+            .tip("Mezclar: empieza ya el crossfade hacia la siguiente canción. Con ⌥ pulsada, «Saltar»: pasa a la siguiente de golpe, sin crossfade.")
+            .accessibilityLabel(skip ? "Saltar" : "Mezclar")
 
             // «Nueva sesión» y «Autosesión» comparten una sola pieza: las dos sirven para empezar.
             HStack(spacing: 0) {
@@ -470,6 +470,8 @@ struct ModernMixBar: View {
             }
             .background(DarkButtonBackground(shape: Capsule()))
 
+            VolumeControl(audio: model.audio, compact: compact)
+
             Spacer(minLength: 0)
 
             // Ajustes rápidos: lo que más se toca durante una fiesta, sin abrir Ajustes.
@@ -479,7 +481,7 @@ struct ModernMixBar: View {
                          current: Int(settings.crossfaderTime.rounded()), help: "Duración del crossfade entre canciones") {
                 settings.crossfaderTime = Double($0)
             }
-            QuickStepper(title: "Velocidad base", value: "\(settings.baseSpeed > 0 ? "+" : "")\(settings.baseSpeed)", range: -20...20,
+            QuickStepper(title: "Velocidad", value: "\(settings.baseSpeed > 0 ? "+" : "")\(settings.baseSpeed)", range: -20...20,
                          current: settings.baseSpeed, help: "Velocidad que se suma a la de cada canción") {
                 settings.baseSpeed = $0
             }
@@ -503,6 +505,28 @@ struct ModernMixBar: View {
     }
 }
 
+
+/// Volumen propio de Salsamanía en la barra de mezcla. Es el mismo que mueve el control remoto.
+private struct VolumeControl: View {
+    @Bindable var audio: AudioCore
+    let compact: Bool
+
+    var body: some View {
+        let percent = Int((audio.volume * 100).rounded())
+        HStack(spacing: 8) {
+            Image(systemName: percent == 0 ? "speaker.slash.fill" : percent < 50 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.fg.opacity(0.7)).frame(width: 20)
+            Slider(value: $audio.volume, in: 0...1).controlSize(.small).frame(width: compact ? 80 : 120)
+                .accessibilityLabel("Volumen de Salsamanía")
+                .accessibilityValue("\(percent) %")
+            Text("\(percent) %").font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(0.6))
+                .lineLimit(1).fixedSize().frame(width: 54, alignment: .trailing)
+        }
+        .padding(.leading, 12).padding(.trailing, 10).frame(height: 40)
+        .background(DarkButtonBackground(shape: Capsule()))
+        .tip("Volumen de Salsamanía: sube o baja la música y los efectos de la salida principal, sin tocar el volumen del Mac. La pre-escucha no cambia.")
+    }
+}
 
 /// Relleno del botón «Mezclar ahora» mientras dura el crossfade. Vista aparte: cambia con cada avance.
 private struct MixFill: View {

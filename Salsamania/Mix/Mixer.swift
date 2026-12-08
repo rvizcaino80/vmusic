@@ -518,6 +518,25 @@ final class Mixer {
 
     func canLoad(into deck: Deck) -> Bool { !deck.status.isSounding && deck.status != .loading }
 
+    /// Deck donde va lo que debe sonar a continuación: el que no está activo (el A si no hay nada cargado).
+    /// Nil si ese deck no admite carga ahora, por estar en plena mezcla o cargando.
+    var deckForNext: Deck? {
+        let target = activeDeck.map { other(than: $0) } ?? deckA
+        return canLoad(into: target) ? target : nil
+    }
+
+    /// Carga una fila concreta de la cola en un deck (control remoto). Si el deck tenía canción, pasa a la cola:
+    /// al lugar de la fila o, con `previousFirst`, al principio.
+    func load(entry id: UUID, into deck: Deck, previousFirst: Bool = false) {
+        guard let i = queue.firstIndex(where: { $0.id == id }), canLoad(into: deck) else { return }
+        let entry = queue.remove(at: i)
+        selection.remove(id)
+        if let previous = deck.takeSong() {
+            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks), at: previousFirst ? 0 : min(i, queue.count))
+        }
+        deck.load(entry.song, ignoreMarks: entry.ignoreMarks)
+    }
+
     /// La fila comparte algún artista con la inmediatamente anterior.
     func repeatsArtist(at index: Int) -> Bool {
         guard index > 0, queue.indices.contains(index) else { return false }

@@ -91,7 +91,17 @@ final class AudioCore {
     let preview: PreviewPlayer
     let effects: SoundBoard
     private(set) var devices: [OutputDevice] = []
+    /// Volumen propio de Salsamanía (0…1): música y efectos de la salida principal. No toca el volumen del Mac
+    /// ni la pre-escucha. Se puede mover desde la barra de mezcla y desde el control remoto.
+    var volume: Double = 1 {
+        didSet {
+            UserDefaults.standard.set(volume, forKey: AudioCore.volumeKey)
+            applyVolume()
+        }
+    }
 
+    private static let volumeKey = "audio.volume"
+    @ObservationIgnored private var muted = false
     @ObservationIgnored private let main = OutputEngine()
     @ObservationIgnored private let cue = OutputEngine()
     @ObservationIgnored private let settings: AppSettings
@@ -113,6 +123,8 @@ final class AudioCore {
             self?.deckB.recoverAfterEngineRestart()
         }
         preview.onActiveChanged = { [weak self] in self?.updateDucking() }
+        if let saved = UserDefaults.standard.object(forKey: AudioCore.volumeKey) as? Double { volume = min(1, max(0, saved)) }
+        applyVolume()
         applyDevices()
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -158,7 +170,16 @@ final class AudioCore {
         updateDucking()
     }
 
-    func setMuted(_ muted: Bool) { main.engine.mainMixerNode.outputVolume = muted ? 0 : 1 }
+    func setMuted(_ muted: Bool) {
+        self.muted = muted
+        applyVolume()
+    }
+
+    /// La ganancia va con el cuadrado del deslizador: así la mitad del recorrido suena a «la mitad», y no casi igual que el máximo.
+    private func applyVolume() {
+        let level = min(1, max(0, volume))
+        main.engine.mainMixerNode.outputVolume = muted ? 0 : Float(level * level)
+    }
 
     func applyBaseSpeed() { decks.forEach { $0.applyRate() } }
 
