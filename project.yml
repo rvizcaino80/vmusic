@@ -44,6 +44,8 @@ targets:
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSHumanReadableCopyright: Rogers Vizcaino
         NSPrincipalClass: NSApplication
+        # Identificar la canción que suena en el ambiente (panel Descargar).
+        NSMicrophoneUsageDescription: Salsamanía escucha unos segundos para identificar la canción que está sonando.
         # Canciones compartidas: doble clic en un .salsamania abre la app.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Canción de Salsamanía

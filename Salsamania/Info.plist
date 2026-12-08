@@ -49,6 +49,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Rogers Vizcaino</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Salsamanía escucha unos segundos para identificar la canción que está sonando.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUEnableAutomaticChecks</key>

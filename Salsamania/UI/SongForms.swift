@@ -548,6 +548,10 @@ struct DownloadPanel: View {
     @State private var sharedVideo: String?
     /// Aviso de lo que trae la canción compartida que está en el formulario.
     @State private var sharedNote: String?
+    /// Escucha en curso para identificar la canción que suena en el ambiente.
+    @State private var listening: Task<Void, Never>?
+    /// Resultado de la última identificación.
+    @State private var heardNote: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -578,8 +582,25 @@ struct DownloadPanel: View {
             } else {
             Form {
                 Section {
-                    InputField(placeholder: "Pega aquí el enlace de YouTube Music o YouTube", text: $url)
-                        .onChange(of: url) { _, _ in urlChanged() }
+                    HStack(spacing: 8) {
+                        InputField(placeholder: "Pega aquí el enlace de YouTube Music o YouTube", text: $url)
+                            .onChange(of: url) { _, _ in urlChanged() }
+                        Button(action: toggleListening) {
+                            HStack(spacing: 6) {
+                                Group {
+                                    if listening != nil { ProgressView().controlSize(.small) } else { Image(systemName: "mic.fill") }
+                                }
+                                .frame(width: 16, height: 16)
+                                Text(listening != nil ? "Escuchando…" : "Identificar")
+                            }
+                        }
+                        .tip(listening != nil ? "Escuchando por el micrófono… (clic para cancelar)"
+                             : "Identifica la canción que está sonando en el ambiente y la busca en YouTube Music. Escucha hasta 13 segundos por el micrófono.")
+                        .accessibilityLabel(listening != nil ? "Cancelar la escucha" : "Identificar la canción que suena")
+                    }
+                    if let heardNote {
+                        Text(heardNote).font(.gl(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     if let playlistID {
                         HStack(spacing: 8) {
                             Text("Este enlace pertenece a una playlist.").foregroundStyle(.secondary)
@@ -659,6 +680,44 @@ struct DownloadPanel: View {
         }
         // Una canción compartida que llega con el panel ya abierto.
         .onChange(of: model.pendingShared) { _, value in if value != nil { applyShared() } }
+        .onDisappear { listening?.cancel() }
+    }
+
+    /// Escucha por el micrófono, identifica la canción y pone en el formulario su versión de YouTube Music.
+    private func toggleListening() {
+        if let listening {
+            listening.cancel()
+            self.listening = nil
+            return
+        }
+        heardNote = nil
+        message = nil
+        listening = Task { @MainActor in
+            defer { if !Task.isCancelled { listening = nil } }
+            do {
+                guard let song = try await SongRecognizer.listen() else {
+                    if !Task.isCancelled { message = "No se pudo identificar la canción. Acerca el micrófono a la música y vuelve a intentarlo." }
+                    return
+                }
+                let name = song.artist.isEmpty ? song.title : "\(song.title) — \(song.artist)"
+                let item = ImportList.Item(artists: song.artist.isEmpty ? [] : [song.artist], title: song.title)
+                if let owned = ListImport.findInLibrary(item, songs: model.library.songs) {
+                    heardNote = "Suena «\(name)». Ya la tienes en la biblioteca como «\(owned.name)»."
+                    return
+                }
+                heardNote = "Suena «\(name)». Buscándola en YouTube Music…"
+                let found = try await ListImport.search(item)
+                guard !Task.isCancelled else { return }
+                guard let found else {
+                    heardNote = "Suena «\(name)», pero no se encontró en YouTube Music."
+                    return
+                }
+                heardNote = "Suena «\(name)»." + (found.confident ? "" : " El resultado de YouTube Music es dudoso: escúchalo antes de descargar.")
+                url = "https://music.youtube.com/watch?v=\(found.id)"
+            } catch {
+                if !Task.isCancelled, !(error is CancellationError) { message = error.localizedDescription }
+            }
+        }
     }
 
     /// Último enlace enviado a descargar, para no volver a pegarlo al reabrir el panel.
@@ -677,6 +736,7 @@ struct DownloadPanel: View {
             videoID = nil
             playlistID = nil
             spotifyLink = false
+            heardNote = nil
             clearShared()
             return
         }
