@@ -291,6 +291,7 @@ final class SoundBoard {
         let frames = AVAudioFrameCount(min(Double(max(0, last - first)), source.sampleRate * Self.maxSeconds))
         file.framePosition = first
         guard frames > 0, let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames), (try? file.read(into: input, frameCount: frames)) != nil else { return nil }
+        Self.normalize(input)
         // Un corte en mitad de la onda suena como un chasquido: se suaviza con un fundido de 5 ms en el borde recortado.
         Self.soften(input, head: first > 0, tail: last < file.length)
         if source == format { return input }
@@ -309,6 +310,25 @@ final class SoundBoard {
             return input
         }
         return error == nil && output.frameLength > 0 ? output : nil
+    }
+
+    /// Sube el volumen de un sonido grabado bajo hasta que su pico más alto queda casi al máximo.
+    /// Solo sube, nunca baja, y como mucho 24 dB para no convertir en ruido un tramo casi en silencio.
+    private static func normalize(_ buffer: AVAudioPCMBuffer) {
+        guard let channels = buffer.floatChannelData else { return }
+        let total = Int(buffer.frameLength), count = Int(buffer.format.channelCount)
+        var peak: Float = 0
+        for channel in 0..<count {
+            let samples = channels[channel]
+            for i in 0..<total { peak = max(peak, abs(samples[i])) }
+        }
+        guard peak > 0.0005 else { return }
+        let gain = min(16, 0.97 / peak)
+        guard gain > 1.05 else { return }
+        for channel in 0..<count {
+            let samples = channels[channel]
+            for i in 0..<total { samples[i] *= gain }
+        }
     }
 
     private static func soften(_ buffer: AVAudioPCMBuffer, head: Bool, tail: Bool) {
