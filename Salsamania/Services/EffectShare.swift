@@ -3,10 +3,9 @@ import SwiftUI
 
 /// Ficha de un efecto de sonido para compartirlo con otra persona que use la app.
 ///
-/// Viaja de dos formas, según de dónde salió el sonido:
-/// - Si salió de YouTube, en una tarjeta (imagen con QR) que lleva el vídeo y el recorte; quien la recibe baja el audio.
-/// - Si salió de un archivo, en un `.salsamania` que lleva el audio ya recortado dentro.
-/// En los dos casos, quien lo recibe solo pega o suelta: el efecto se agrega sin preguntar nada.
+/// Viaja en una tarjeta (imagen con QR) que lleva el vídeo de YouTube del que salió el sonido y su recorte;
+/// quien la recibe solo la pega o la suelta: la app baja el audio y agrega el efecto sin preguntar nada.
+/// También se sabe leer un `.salsamania` con el sonido dentro, que la versión 2.20.0 generaba para los efectos de archivo.
 struct SharedEffect: Equatable {
     /// Prefijo propio en el QR: las versiones que solo conocen tarjetas de canción no lo confunden con una.
     static let cardPrefix = "salsamania-fx:"
@@ -153,48 +152,21 @@ private struct EffectCardView: View {
 }
 
 extension AppModel {
-    /// Comparte un efecto: con una tarjeta si su sonido salió de YouTube, o con un archivo que lleva el sonido dentro.
+    /// Comparte un efecto con una tarjeta (imagen con QR), igual que una canción. Solo los que salieron de YouTube:
+    /// el QR lleva el vídeo y el recorte, y un sonido cargado desde un archivo no tiene de dónde bajarse.
     func shareEffect(_ pad: SoundBoard.Pad) {
-        if let video = pad.video {
-            let shared = SharedEffect(name: pad.name, emoji: pad.emoji, volume: pad.volume, video: video, start: pad.start, end: pad.end)
-            let theme = self.theme
-            Task { @MainActor in
-                guard let data = EffectCardView.png(shared: shared, theme: theme), let image = NSImage(data: data) else {
-                    self.showToast("No se pudo crear la tarjeta", error: true)
-                    return
-                }
-                self.shareCard = ShareCard(title: pad.name, image: image, png: data)
-            }
+        guard let video = pad.video else {
+            showToast("Solo se pueden compartir los efectos creados con un enlace de YouTube", error: true)
             return
         }
-        // Sin vídeo no hay de dónde bajar el sonido: va dentro de un archivo, ya recortado y comprimido.
-        let source = audio.effects.fileURL(for: pad)
+        let shared = SharedEffect(name: pad.name, emoji: pad.emoji, volume: pad.volume, video: video, start: pad.start, end: pad.end)
+        let theme = self.theme
         Task { @MainActor in
-            do {
-                let fm = FileManager.default
-                let ffmpeg = try Tools.require("ffmpeg")
-                // La carpeta no se borra: el archivo tiene que seguir ahí mientras esté en el portapapeles.
-                let work = fm.temporaryDirectory.appendingPathComponent("salsamania-share-\(UUID().uuidString)")
-                try fm.createDirectory(at: work, withIntermediateDirectories: true)
-                let clip = work.appendingPathComponent("audio.m4a")
-                let from = max(0, pad.start ?? 0)
-                let length = min(SoundBoard.maxSeconds, pad.end.map { max(0.05, $0 - from) } ?? SoundBoard.maxSeconds)
-                let result = try await Tools.run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-ss", String(from), "-i", source.path, "-vn",
-                                                          "-t", String(length), "-c:a", "aac", "-b:a", "128k", clip.path])
-                guard result.status == 0, let sound = try? Data(contentsOf: clip), !sound.isEmpty else {
-                    throw ToolError(message: "No se pudo preparar el sonido para compartirlo")
-                }
-                try? fm.removeItem(at: clip)
-                let shared = SharedEffect(name: pad.name, emoji: pad.emoji, volume: pad.volume, audio: sound)
-                let file = work.appendingPathComponent(shared.fileName)
-                try shared.encodedFile().write(to: file)
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.writeObjects([file as NSURL])
-                self.showToast("Efecto copiado como archivo: pégalo en el chat")
-            } catch {
-                self.report(error)
+            guard let data = EffectCardView.png(shared: shared, theme: theme), let image = NSImage(data: data) else {
+                self.showToast("No se pudo crear la tarjeta", error: true)
+                return
             }
+            self.shareCard = ShareCard(title: pad.name, image: image, png: data)
         }
     }
 
