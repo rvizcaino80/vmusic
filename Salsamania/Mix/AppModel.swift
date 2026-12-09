@@ -28,6 +28,15 @@ enum Panel: Hashable {
         default: return false
         }
     }
+
+    /// Parte del ancho libre de la ventana que ocupa el panel.
+    var widthFraction: CGFloat {
+        if isWide { return 11.0 / 12.0 }
+        switch self {
+        case .problems: return 0.62
+        default: return 0.42
+        }
+    }
 }
 
 /// Diálogo propio de la app (confirmación, texto o elección), dibujado con el estilo del tema.
