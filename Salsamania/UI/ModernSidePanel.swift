@@ -8,21 +8,19 @@ struct ModernSidePanel: View {
     let theme: ColorScheme11
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                SideClock()
-                SideEvent()
-                line
-                SideUpNext(theme: theme)
-                line
-                SideSession()
-                line
-                SideRecent()
-            }
-            .padding(16)
+        // El panel queda fijo; solo la lista de recién sonadas se desplaza, en el espacio que sobra.
+        VStack(alignment: .leading, spacing: 14) {
+            SideClock()
+            SideEvent()
+            line
+            SideUpNext(theme: theme)
+            line
+            SideSession()
+            line
+            SideRecent()
         }
-        .scrollIndicators(.never)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ModernCard(line: Ink.cardLine))
     }
 
@@ -250,8 +248,8 @@ private struct SideRecent: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        // Las cinco últimas, la más reciente arriba. Se omiten las que se hayan eliminado de la biblioteca.
-        let plays = model.sessionPlays.reversed().prefix(5).compactMap { play in
+        // Las quince últimas, la más reciente arriba. Se omiten las que se hayan eliminado de la biblioteca.
+        let plays = model.sessionPlays.reversed().prefix(15).compactMap { play in
             model.library.song(play.songID).map { (play, $0) }
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -260,11 +258,14 @@ private struct SideRecent: View {
                 Text("Aquí aparecen las canciones a medida que terminan de sonar.")
                     .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.4))
             } else {
-                VStack(spacing: 6) {
-                    ForEach(plays, id: \.0.id) { play, song in
-                        RecentRow(song: song, at: play.at)
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(plays, id: \.0.id) { play, song in
+                            RecentRow(song: song, at: play.at)
+                        }
                     }
                 }
+                .scrollIndicators(.never)
             }
         }
     }
