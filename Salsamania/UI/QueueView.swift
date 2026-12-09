@@ -303,7 +303,8 @@ private struct QueueRow: View {
         .overlay(alignment: .bottom) { if lineBelow { Rectangle().fill(Ink.fg).frame(height: 2) } }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        // Clic: selecciona (⌘ alterna, ⇧ extiende). Mantener pulsado 500 ms: pre-escucha.
+        // Clic: selecciona (⌘ alterna, ⇧ extiende). Doble clic: carga en el primer deck disponible.
+        // Mantener pulsado 500 ms: pre-escucha.
         // Arrastrar en vertical: reordena las filas seleccionadas.
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -359,6 +360,13 @@ private struct QueueRow: View {
 
     private func press() {
         let flags = NSEvent.modifierFlags
+        // Doble clic: la fila se carga en el primer deck disponible.
+        if NSApp.currentEvent?.clickCount == 2, flags.isDisjoint(with: [.command, .shift]) {
+            holdTimer?.cancel()
+            holdTimer = nil
+            model.mixer.loadIntoFirstAvailableDeck(entry: entry.id)
+            return
+        }
         if flags.contains(.command) {
             model.mixer.select(entry.id, toggle: true)
         } else if flags.contains(.shift) {

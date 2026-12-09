@@ -537,6 +537,18 @@ final class Mixer {
         deck.load(entry.song, ignoreMarks: entry.ignoreMarks)
     }
 
+    /// Primer deck disponible para cargar: el primero vacío; si no hay, el primero que no esté sonando ni cargando.
+    var firstAvailableDeck: Deck? {
+        let decks = [deckA, deckB]
+        return decks.first { $0.status == .empty } ?? decks.first { canLoad(into: $0) }
+    }
+
+    /// Carga una fila de la cola en el primer deck disponible (doble clic en la cola).
+    func loadIntoFirstAvailableDeck(entry id: UUID) {
+        guard let deck = firstAvailableDeck else { return }
+        load(entry: id, into: deck)
+    }
+
     /// La fila comparte algún artista con la inmediatamente anterior.
     func repeatsArtist(at index: Int) -> Bool {
         guard index > 0, queue.indices.contains(index) else { return false }
