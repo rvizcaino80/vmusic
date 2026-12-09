@@ -95,6 +95,19 @@ enum AudioSignature {
         return result
     }
 
+    /// Pasa una grabación en coma flotante a muestras de 16 bits subiéndole el volumen hasta un nivel normal.
+    /// La huella descarta los picos por debajo de un nivel fijo: la música lejana, o con el volumen de entrada
+    /// del micrófono bajo, casi no dejaría picos sin esto. Se amplifica antes de pasar a 16 bits para no perder detalle.
+    static func pcm(normalizing samples: [Float]) -> [Int16] {
+        guard samples.count > 1000 else { return samples.map { Int16(max(-32768, min(32767, ($0 * 32767).rounded()))) } }
+        // Nivel de referencia: el que solo supera una de cada mil muestras, para que un golpe aislado no mande.
+        let levels = samples.map { abs($0) }.sorted()
+        let reference = levels[levels.count - 1 - levels.count / 1000]
+        // Hasta 60 dB de subida; por debajo de eso es silencio y se deja como está.
+        let gain = reference > 0 ? min(0.6 / reference, 1000) : 1
+        return samples.map { Int16(max(-32768, min(32767, ($0 * gain * 32767).rounded()))) }
+    }
+
     /// Mensaje binario de la huella, tal como lo espera el servicio.
     static func encode(peaks: [[Peak]], sampleCount: Int) -> Data {
         var data = Data()
@@ -194,8 +207,8 @@ enum SongRecognizer {
                 try await Task.sleep(nanoseconds: 200_000_000)
             }
             let samples = recorder.latest(12 * AudioSignature.sampleRate)
-            if samples.contains(where: { abs(Int($0)) > 200 }) { heard = true }
-            if let song = try await identify(samples: samples) { return song }
+            if samples.contains(where: { abs($0) > 0.0002 }) { heard = true }
+            if let song = try await identify(samples: AudioSignature.pcm(normalizing: samples)) { return song }
             try Task.checkCancellation()
         }
         if !heard { throw RecognitionError(message: "El micrófono no captó sonido. Revisa cuál es el micrófono de entrada en Ajustes del Sistema › Sonido.") }
@@ -203,12 +216,12 @@ enum SongRecognizer {
     }
 }
 
-/// Graba el micrófono de entrada del sistema en mono a 16 kHz. No toca las salidas de audio de la app.
+/// Graba el micrófono de entrada del sistema en mono a 16 kHz, en coma flotante. No toca las salidas de audio de la app.
 final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "salsamania.mic")
     private let lock = NSLock()
-    private var samples: [Int16] = []
+    private var samples: [Float] = []
 
     static func allowed() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -224,7 +237,7 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate,
     }
 
     /// Las últimas `limit` muestras grabadas.
-    func latest(_ limit: Int) -> [Int16] {
+    func latest(_ limit: Int) -> [Float] {
         lock.lock(); defer { lock.unlock() }
         return Array(samples.suffix(limit))
     }
@@ -235,7 +248,7 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate,
         let output = AVCaptureAudioDataOutput()
         output.audioSettings = [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: AudioSignature.sampleRate, AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
         ]
         output.setSampleBufferDelegate(self, queue: queue)
         guard session.canAddInput(input), session.canAddOutput(output) else { throw RecognitionError(message: "No se pudo abrir el micrófono.") }
@@ -258,8 +271,8 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate,
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
         let length = CMBlockBufferGetDataLength(block)
-        guard length >= 2 else { return }
-        var chunk = [Int16](repeating: 0, count: length / 2)
+        guard length >= 4 else { return }
+        var chunk = [Float](repeating: 0, count: length / 4)
         let status = chunk.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
         guard status == kCMBlockBufferNoErr else { return }
         lock.lock()
