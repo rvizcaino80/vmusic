@@ -40,6 +40,10 @@ final class AppSettings {
     var autoUpdateCovers: Bool { didSet { defaults.set(autoUpdateCovers, forKey: "autoUpdateCovers"); onChange?() } }
     /// Durante el crossfade, la canción que entra se acerca al tempo de la que sale.
     var matchTempo: Bool { didSet { defaults.set(matchTempo, forKey: "matchTempo"); onChange?() } }
+    /// Volumen parejo: cada canción se sube o se baja según su volumen medido, para que todas suenen a un nivel parecido.
+    var evenVolume: Bool { didSet { defaults.set(evenVolume, forKey: "evenVolume"); onChange?() } }
+    /// Limitador en la salida principal: contiene los picos en vez de dejar que saturen.
+    var outputLimiter: Bool { didSet { defaults.set(outputLimiter, forKey: "outputLimiter"); onChange?() } }
     /// Mostrar en cada deck el ajuste de velocidad del tempo igualado («Mix −2»).
     var showMixAdjustment: Bool { didSet { defaults.set(showMixAdjustment, forKey: "showMixAdjustment") } }
     /// Mini reproductor que se despliega al pasar el ratón por el notch.
@@ -64,6 +68,8 @@ final class AppSettings {
         showAdvanced = defaults.bool(forKey: "showAdvanced")
         autoUpdateCovers = defaults.bool(forKey: "autoUpdateCovers")
         matchTempo = defaults.object(forKey: "matchTempo") as? Bool ?? true
+        evenVolume = defaults.object(forKey: "evenVolume") as? Bool ?? true
+        outputLimiter = defaults.object(forKey: "outputLimiter") as? Bool ?? true
         showMixAdjustment = defaults.object(forKey: "showMixAdjustment") as? Bool ?? true
         showNotch = defaults.object(forKey: "showNotch") as? Bool ?? true
         AppSettings.current = self

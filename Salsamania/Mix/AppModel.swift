@@ -906,6 +906,7 @@ final class AppModel {
     private func applySettings() {
         audio.applyDevices()
         audio.applyBaseSpeed()
+        audio.applyLevels()
         if library.deselectedTags.isSuperset(of: settings.excludedTagIDs) == false { library.excludedTagsChanged() }
     }
 

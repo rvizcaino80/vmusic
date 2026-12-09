@@ -41,6 +41,11 @@ final class Deck {
     /// al formato fijo del resto de la cadena. Así, al cargar una canción de otro formato solo se
     /// reconecta el reproductor a este mezclador, y no el tramo que llega a la salida.
     @ObservationIgnored private let inputMixer = AVAudioMixerNode()
+    /// Sube o baja la canción cargada para nivelarla con las demás («volumen parejo»). Se usa solo su
+    /// ganancia general, que admite subir además de bajar; su banda de ecualización queda desactivada.
+    @ObservationIgnored private let levelStage = AVAudioUnitEQ(numberOfBands: 1)
+    /// Decibelios que el volumen parejo aplica a la canción cargada (0 = sin cambio).
+    private(set) var levelGain = 0.0
     /// Formato fijo desde el mezclador de entrada hasta la salida.
     @ObservationIgnored private let chainFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     @ObservationIgnored private var file: AVAudioFile?
@@ -66,16 +71,19 @@ final class Deck {
     @ObservationIgnored private var speedCheck: (start: Date, frame: AVAudioFramePosition, rate: Double)?
     @ObservationIgnored private var speedChecked = false
 
-    init(name: String, engine: AVAudioEngine, settings: AppSettings) {
+    /// `output` es el nodo al que entrega el deck: la entrada común de la salida principal.
+    init(name: String, engine: AVAudioEngine, output: AVAudioNode, settings: AppSettings) {
         self.name = name
         self.engine = engine
         self.settings = settings
         engine.attach(player)
         engine.attach(inputMixer)
         engine.attach(timePitch)
+        engine.attach(levelStage)
         // Esta parte de la cadena se conecta una sola vez, antes de que el motor arranque, y no se vuelve a tocar.
         engine.connect(inputMixer, to: timePitch, format: chainFormat)
-        engine.connect(timePitch, to: engine.mainMixerNode, format: chainFormat)
+        engine.connect(timePitch, to: levelStage, format: chainFormat)
+        engine.connect(levelStage, to: output, format: chainFormat)
     }
 
     // MARK: - Marcas
@@ -169,6 +177,7 @@ final class Deck {
         fadeStartSec = nil
         baseVolume = 1
         applyVolume()
+        applyLevel()
         applyRate()
         speedCheck = nil
         speedChecked = false
@@ -379,6 +388,12 @@ final class Deck {
         player.volume = baseVolume * duckMultiplier * effectsMultiplier
     }
 
+    /// Ajusta la ganancia del volumen parejo a la canción cargada. Una canción sin medir suena tal cual.
+    func applyLevel() {
+        levelGain = settings.evenVolume ? Loudness.gainDB(for: song?.loudness) : 0
+        levelStage.globalGain = Float(levelGain)
+    }
+
     func updateSong(_ updated: Song) {
         guard let song, song.id == updated.id else { return }
         var merged = updated
@@ -389,6 +404,8 @@ final class Deck {
         }
         self.song = merged
         cover = CoverStore.shared.thumbnail(ytid: merged.ytid)
+        // Si el volumen se mide mientras la canción suena, no se cambia a mitad: se aplicará la próxima vez.
+        if !status.isSounding { applyLevel() }
         if !status.isSounding && status != .loading && !ignoreMarks && status == .ready {
             heldFrame = frame(for: startMark)
             position = startMark
@@ -479,6 +496,7 @@ final class Deck {
         return "\(song) · archivo \(AudioLog.describe(file?.fileFormat)) · lectura \(AudioLog.describe(file?.processingFormat))"
             + " · reproductor \(AudioLog.describe(player.outputFormat(forBus: 0))) · entrada mezclador \(AudioLog.describe(mixerIn))"
             + " · salida dispositivo \(AudioLog.describe(engine.outputNode.outputFormat(forBus: 0)))"
+            + " · volumen parejo \((self.song?.loudness).map { String(format: "%.1f LUFS", $0) } ?? "sin medir") \(String(format: "%+.1f dB", levelGain))"
             + " · velocidad \(String(format: "%.3f", rate)) (pitch \(String(format: "%.3f", timePitch.rate))\(timePitch.bypass ? ", sin efecto" : ""))"
     }
 

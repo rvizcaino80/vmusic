@@ -303,6 +303,15 @@ struct EditPanel: View {
                         }
                     }
                     Section {
+                        if let loudness = song.loudness {
+                            LabeledContent("Volumen") {
+                                HStack(spacing: 6) {
+                                    InfoBadge(text: String(format: "%.1f LUFS", loudness))
+                                    InfoBadge(text: String(format: "%+.1f dB", Loudness.gainDB(for: loudness)))
+                                    HelpIcon(text: "Volumen promedio de la canción, medido por la app, y los decibelios que «Volumen parejo» le sube o le baja al sonar para nivelarla con las demás.")
+                                }
+                            }
+                        }
                         LabeledContent("Tempo y tonalidad") {
                             HStack(spacing: 6) {
                                 if let bpm = song.bpm {

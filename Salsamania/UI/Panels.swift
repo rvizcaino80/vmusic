@@ -257,6 +257,10 @@ struct SettingsPanel: View {
                         Toggle("Mostrar el ajuste de tempo en cada deck", isOn: $settings.showMixAdjustment)
                             .helpTip("Junto a la velocidad del deck aparece «Mix −2» o «Mix +3»: los puntos de velocidad que el tempo igualado aplica, o va a aplicar, a esa canción al mezclarla")
                     }
+                    Toggle("Volumen parejo entre canciones", isOn: $settings.evenVolume)
+                        .helpTip("Cada canción se sube o se baja según su volumen medido, para que todas suenen a un nivel parecido. No cambia la canción por dentro: las partes suaves siguen suaves. Una canción aún sin medir suena tal cual")
+                    Toggle("Limitador en la salida", isOn: $settings.outputLimiter)
+                        .helpTip("Evita la saturación cuando suenan a la vez dos decks y un efecto, o cuando el volumen parejo sube una canción grabada muy bajo")
                     Toggle("Mini reproductor en el notch", isOn: $settings.showNotch)
                         .helpTip("En pantallas con notch: al pasar el ratón por el notch se despliega con la canción que suena, la siguiente y los controles")
                 }
@@ -314,7 +318,7 @@ struct SettingsPanel: View {
                         InputPicker(options: [("dark", "Oscuro"), ("light", "Claro")], selection: $settings.modernScheme)
                     }
                 }
-                Section("Tempo y tonalidad") {
+                Section("Tempo, tonalidad y volumen") {
                     LabeledContent("Canciones analizadas") {
                         Text("\(model.analyzer.analyzedCount) de \(model.library.songs.count)").foregroundStyle(.secondary).monospacedDigit()
                     }

@@ -397,6 +397,51 @@ final class MixLogicTests: XCTestCase {
         XCTAssertEqual(Mixer.tempoSyncFactor(outgoing: 0, incoming: 100), 1)
     }
 
+    /// Tono de 997 Hz por los dos canales, seguido de silencio si se pide.
+    private func loudnessOfTone(amplitude: Float, rate: Double, seconds: Double, silence: Double = 0, mono: Bool = false) -> Double? {
+        let frames = Int(rate * seconds), total = frames + Int(rate * silence)
+        var samples = [Float](repeating: 0, count: total)
+        for i in 0..<frames { samples[i] = amplitude * Float(sin(2 * Double.pi * 997 * Double(i) / rate)) }
+        var meter = Loudness.Meter(rate: rate, channels: mono ? 1 : 2)
+        samples.withUnsafeMutableBufferPointer { buffer in
+            var channels: [UnsafeMutablePointer<Float>] = Array(repeating: buffer.baseAddress!, count: mono ? 1 : 2)
+            // Por trozos de tamaño irregular, como llegan al leer un archivo.
+            var offset = 0
+            while offset < total {
+                let take = min(7001, total - offset)
+                var shifted = channels.map { $0 + offset }
+                shifted.withUnsafeMutableBufferPointer { meter.add(UnsafePointer($0.baseAddress!), frames: take) }
+                offset += take
+            }
+            channels.removeAll()
+        }
+        return meter.integrated()
+    }
+
+    func testLoudnessOfReferenceTone() throws {
+        // Un tono a −20 dB por los dos canales mide −20 LUFS, a cualquier frecuencia de muestreo.
+        XCTAssertEqual(try XCTUnwrap(loudnessOfTone(amplitude: 0.1, rate: 44100, seconds: 5)), -20, accuracy: 0.2)
+        XCTAssertEqual(try XCTUnwrap(loudnessOfTone(amplitude: 0.1, rate: 48000, seconds: 5)), -20, accuracy: 0.2)
+        // El doble de amplitud son 6 dB más.
+        XCTAssertEqual(try XCTUnwrap(loudnessOfTone(amplitude: 0.2, rate: 44100, seconds: 5)), -14, accuracy: 0.2)
+        // Un archivo mono suena por los dos altavoces: mide lo mismo.
+        XCTAssertEqual(try XCTUnwrap(loudnessOfTone(amplitude: 0.1, rate: 44100, seconds: 5, mono: true)), -20, accuracy: 0.2)
+        // El silencio no cuenta: una canción con un final callado mide lo mismo.
+        XCTAssertEqual(try XCTUnwrap(loudnessOfTone(amplitude: 0.1, rate: 44100, seconds: 5, silence: 10)), -20, accuracy: 0.2)
+        XCTAssertNil(loudnessOfTone(amplitude: 0, rate: 44100, seconds: 5))
+    }
+
+    func testLoudnessGain() {
+        XCTAssertEqual(Loudness.gainDB(for: nil), 0)
+        XCTAssertEqual(Loudness.gainDB(for: Loudness.target), 0)
+        // Una canción fuerte baja y una suave sube, lo justo para llegar al nivel común.
+        XCTAssertEqual(Loudness.gainDB(for: Loudness.target + 4), -4, accuracy: 0.001)
+        XCTAssertEqual(Loudness.gainDB(for: Loudness.target - 4), 4, accuracy: 0.001)
+        // Con tope en los dos sentidos.
+        XCTAssertEqual(Loudness.gainDB(for: -60), Loudness.maxBoost)
+        XCTAssertEqual(Loudness.gainDB(for: 5), -Loudness.maxCut)
+    }
+
     func testKeyFromChromaAndCamelot() {
         // Acorde de Do mayor muy marcado (Do, Mi, Sol) con algo de las demás notas de su escala.
         var chroma = [Double](repeating: 0.2, count: 12)

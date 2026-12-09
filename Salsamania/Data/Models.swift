@@ -39,6 +39,8 @@ struct Song: Identifiable, Hashable {
     var noCrossfade = false
     /// El tempo lo marcó el usuario a mano: los nuevos análisis no lo cambian.
     var bpmManual = false
+    /// Sonoridad medida en LUFS (nil si aún no se ha medido). Con ella el deck nivela el volumen.
+    var loudness: Double?
     var artists: [Artist] = []
     var tags: [Tag] = []
 

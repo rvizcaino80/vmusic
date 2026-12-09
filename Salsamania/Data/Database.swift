@@ -96,6 +96,7 @@ final class Database {
         if !columns.contains("musicalKey") { try db.execute("ALTER TABLE Songs ADD COLUMN musicalKey TEXT") }
         if !columns.contains("noCrossfade") { try db.execute("ALTER TABLE Songs ADD COLUMN noCrossfade INTEGER NOT NULL DEFAULT 0") }
         if !columns.contains("bpmManual") { try db.execute("ALTER TABLE Songs ADD COLUMN bpmManual INTEGER NOT NULL DEFAULT 0") }
+        if !columns.contains("loudness") { try db.execute("ALTER TABLE Songs ADD COLUMN loudness REAL") }
     }
 
     // MARK: - Carga
@@ -127,6 +128,7 @@ final class Database {
                 note: r.string("note"), coverZoom: r.double("coverZoom") ?? 0,
                 bpm: r.double("bpm").flatMap { $0 > 0 ? $0 : nil }, musicalKey: r.string("musicalKey")?.nilIfEmpty,
                 noCrossfade: (r.int("noCrossfade") ?? 0) != 0, bpmManual: (r.int("bpmManual") ?? 0) != 0,
+                loudness: r.double("loudness"),
                 artists: artistsBySong[id] ?? [], tags: tagsBySong[id] ?? [])
         }
     }
@@ -279,8 +281,9 @@ final class Database {
 
     /// Cambia el origen del audio de una canción (nuevo identificador de vídeo y duración), con las marcas
     /// ya ajustadas a ese audio. Lo demás (nombre, artistas, etiquetas, reproducciones) no cambia.
+    /// La sonoridad se borra: es otro audio y hay que volver a medirlo.
     func replaceSource(id: Int64, ytid: String, duration: Int, start: Double?, end: Double?) throws {
-        try db.execute("UPDATE Songs SET ytid = ?, duration = ?, duration_original = ?, start = ?, end = ?, updatedAt = ? WHERE id = ?",
+        try db.execute("UPDATE Songs SET ytid = ?, duration = ?, duration_original = ?, start = ?, end = ?, loudness = NULL, updatedAt = ? WHERE id = ?",
                        [ytid, duration, Song.format(seconds: Double(duration)), start, end, SQLDate.string(), id])
     }
 
@@ -307,6 +310,10 @@ final class Database {
     func saveAnalysis(id: Int64, bpm: Double, key: String) throws {
         // El tempo marcado a mano no se toca.
         try db.execute("UPDATE Songs SET bpm = CASE WHEN bpmManual = 1 THEN bpm ELSE ? END, musicalKey = ? WHERE id = ?", [bpm, key, id])
+    }
+
+    func saveLoudness(id: Int64, loudness: Double?) throws {
+        try db.execute("UPDATE Songs SET loudness = ? WHERE id = ?", [loudness, id])
     }
 
     /// Tempo marcado a mano: queda fijo frente a los análisis automáticos.

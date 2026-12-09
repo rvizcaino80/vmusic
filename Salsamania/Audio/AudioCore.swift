@@ -108,6 +108,31 @@ final class PreviewPlayer {
     }
 }
 
+/// Punto por el que pasa todo lo que sale por la salida principal (decks y efectos) antes de llegar al
+/// mezclador del motor. Termina en un limitador: cuando la suma de dos decks y un efecto, o una canción
+/// subida por el volumen parejo, pasa del máximo, la contiene en vez de dejar que sature.
+/// Trabaja siempre en el mismo formato, así que los cambios de dispositivo de salida no le afectan.
+final class MasterBus {
+    /// Donde se conectan los decks y los efectos.
+    let input = AVAudioMixerNode()
+    private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+        componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+
+    init(engine: AVAudioEngine) {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
+        engine.attach(input)
+        engine.attach(limiter)
+        engine.connect(input, to: limiter, format: format)
+        engine.connect(limiter, to: engine.mainMixerNode, format: format)
+    }
+
+    var limiterEnabled: Bool {
+        get { !limiter.bypass }
+        set { limiter.bypass = !newValue }
+    }
+}
+
 /// Motores de audio, decks y dispositivos de salida.
 @Observable
 final class AudioCore {
@@ -129,16 +154,19 @@ final class AudioCore {
     @ObservationIgnored private var muted = false
     @ObservationIgnored private let main = OutputEngine()
     @ObservationIgnored private let cue = OutputEngine()
+    @ObservationIgnored private let bus: MasterBus
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var deviceChangeToken = 0
 
     init(settings: AppSettings) {
         self.settings = settings
-        deckA = Deck(name: "A", engine: main.engine, settings: settings)
-        deckB = Deck(name: "B", engine: main.engine, settings: settings)
+        bus = MasterBus(engine: main.engine)
+        bus.limiterEnabled = settings.outputLimiter
+        deckA = Deck(name: "A", engine: main.engine, output: bus.input, settings: settings)
+        deckB = Deck(name: "B", engine: main.engine, output: bus.input, settings: settings)
         preview = PreviewPlayer(output: cue)
-        effects = SoundBoard(engine: main.engine)
+        effects = SoundBoard(engine: main.engine, output: bus.input)
         effects.ensureRunning = { [main] in
             main.start()
             return main.engine.isRunning
@@ -207,6 +235,12 @@ final class AudioCore {
     }
 
     func applyBaseSpeed() { decks.forEach { $0.applyRate() } }
+
+    /// Aplica los ajustes de volumen parejo y limitador.
+    func applyLevels() {
+        decks.forEach { $0.applyLevel() }
+        if bus.limiterEnabled != settings.outputLimiter { bus.limiterEnabled = settings.outputLimiter }
+    }
 
     /// Acerca poco a poco el volumen de la música al nivel que piden los efectos:
     /// baja en unos 0,15 s cuando arranca un efecto y vuelve en unos 0,6 s cuando termina.

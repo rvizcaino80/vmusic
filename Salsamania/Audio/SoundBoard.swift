@@ -79,11 +79,12 @@ final class SoundBoard {
         return url
     }
 
-    init(engine: AVAudioEngine) {
+    /// `output` es el nodo al que entregan los efectos: la entrada común de la salida principal.
+    init(engine: AVAudioEngine, output: AVAudioNode) {
         self.engine = engine
         for voice in voices {
             engine.attach(voice)
-            engine.connect(voice, to: engine.mainMixerNode, format: format)
+            engine.connect(voice, to: output, format: format)
         }
         if let saved = UserDefaults.standard.object(forKey: Self.volumeKey) as? Double { masterVolume = min(1, max(0, saved)) }
         duckMusic = UserDefaults.standard.bool(forKey: Self.duckKey)

@@ -426,6 +426,15 @@ final class DownloadManager {
         try? FileManager.default.removeItem(at: Paths.peaks.appendingPathComponent("\(song.ytid).bin"))
         await Tools.writeID3(song)
         model?.library.checkFiles()
+        // El volumen medido también era del archivo anterior.
+        if let model {
+            try? model.db.saveLoudness(id: song.id, loudness: nil)
+            model.library.patch(song.id) { $0.loudness = nil }
+            if let updated = model.library.song(song.id) {
+                model.mixer.songUpdated(updated)
+                model.analyzer.analyze(updated)
+            }
+        }
     }
 
     // MARK: - Cambiar canciones de Apple Music por YouTube Music
@@ -471,8 +480,12 @@ final class DownloadManager {
             $0.durationOriginal = Song.format(seconds: limit)
             $0.start = start
             $0.end = end
+            $0.loudness = nil
         }
-        if let updated = model.library.song(song.id) { await Tools.writeID3(updated) }
+        if let updated = model.library.song(song.id) {
+            await Tools.writeID3(updated)
+            model.analyzer.analyze(updated)
+        }
         model.library.checkFiles()
     }
 
