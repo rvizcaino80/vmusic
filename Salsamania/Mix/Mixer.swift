@@ -544,9 +544,10 @@ final class Mixer {
     }
 
     /// Carga una fila de la cola en el primer deck disponible (doble clic en la cola).
+    /// Si el deck tenía canción, pasa al principio de la cola.
     func loadIntoFirstAvailableDeck(entry id: UUID) {
         guard let deck = firstAvailableDeck else { return }
-        load(entry: id, into: deck)
+        load(entry: id, into: deck, previousFirst: true)
     }
 
     /// La fila comparte algún artista con la inmediatamente anterior.
