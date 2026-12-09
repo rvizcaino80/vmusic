@@ -184,6 +184,7 @@ final class RemoteControl {
         ]
         if let label = mixer.undoLabel { out["undo"] = label }
         out["volume"] = Int((model.audio.volume * 100).rounded())
+        out["muted"] = model.audio.isMuted
         out["decks"] = model.audio.decks.map { deck -> [String: Any] in
             var item: [String: Any] = ["name": deck.name, "canLoad": mixer.canLoad(into: deck)]
             if deck.status.isSounding { item["busy"] = "sonando" } else if deck.status == .loading { item["busy"] = "cargando" }
@@ -249,6 +250,8 @@ final class RemoteControl {
         case "move":
             guard let id = entry(), let to = int("to") else { return "Falta la fila" }
             mixer.move(entry: id, to: Int(to))
+        case "mute":
+            model.audio.isMuted = body["on"] as? Bool ?? !model.audio.isMuted
         case "volume":
             guard let value = (body["value"] as? NSNumber)?.doubleValue else { return "Falta el volumen" }
             model.audio.volume = min(1, max(0, value / 100))

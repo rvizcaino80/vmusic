@@ -146,9 +146,14 @@ final class AudioCore {
     var volume: Double = 1 {
         didSet {
             UserDefaults.standard.set(volume, forKey: AudioCore.volumeKey)
+            // Mover el volumen quita el silencio, como en cualquier reproductor.
+            if isMuted, volume != oldValue { isMuted = false }
             applyVolume()
         }
     }
+
+    /// Silencio: corta la salida principal sin perder el volumen elegido. No se guarda: la app siempre abre con sonido.
+    var isMuted = false { didSet { applyVolume() } }
 
     private static let volumeKey = "audio.volume"
     @ObservationIgnored private var muted = false
@@ -231,7 +236,7 @@ final class AudioCore {
     /// La ganancia va con el cuadrado del deslizador: así la mitad del recorrido suena a «la mitad», y no casi igual que el máximo.
     private func applyVolume() {
         let level = min(1, max(0, volume))
-        main.engine.mainMixerNode.outputVolume = muted ? 0 : Float(level * level)
+        main.engine.mainMixerNode.outputVolume = muted || isMuted ? 0 : Float(level * level)
     }
 
     func applyBaseSpeed() { decks.forEach { $0.applyRate() } }

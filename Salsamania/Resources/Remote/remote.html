@@ -64,7 +64,10 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bord
 .transport .big { width: 78px; height: 78px; border-radius: 50%; background: var(--accent); place-items: center; }
 .transport .big svg { width: 36px; height: 36px; fill: #fff; }
 .volume { display: flex; align-items: center; gap: 12px; margin: 18px 4px 0; }
-.volume svg { width: 22px; height: 22px; fill: var(--dim); flex: none; }
+.volume button { width: 40px; height: 40px; margin: 0 -9px; display: grid; place-items: center; flex: none; }
+.volume svg { width: 22px; height: 22px; fill: var(--dim); }
+.volume.muted svg { fill: var(--danger); }
+.volume.muted input, .volume.muted span { opacity: .4; }
 .volume span { width: 52px; white-space: nowrap; text-align: right; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; flex: none; }
 .upnext { margin-top: 22px; text-align: left; background: var(--card); border-radius: 14px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; }
 .upnext .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--violet); }
@@ -141,7 +144,7 @@ nav button.on { color: var(--accent); }
       <button id="next" aria-label="Cortar y pasar a la siguiente"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7-11 7z"/></svg>Siguiente</button>
     </div>
     <div class="volume">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 4V6L7 10zm12.500 2a4 4 0 0 0-2-3.500v7a4 4 0 0 0 2-3.500zM13.500 4.200v2.100a6 6 0 0 1 0 11.400v2.100a8 8 0 0 0 0-15.600z"/></svg>
+      <button id="mute" aria-label="Silenciar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="muteIcon" d=""/></svg></button>
       <input type="range" id="volume" min="0" max="100" step="1" value="100" aria-label="Volumen de Salsamanía">
       <span id="volumeText">100 %</span>
     </div>
@@ -284,6 +287,7 @@ function apply(next) {
   if (up) { $('nextTitle').textContent = up.name; $('nextArtist').textContent = up.artist; setThumb($('nextThumb'), up); }
   $('undo').hidden = !state.undo;
   if (!volumeBusy && state.volume != null) showVolume(state.volume);
+  showMuted(!!state.muted);
   renderQueue();
   renderEffects();
 }
@@ -326,6 +330,15 @@ $('seek').addEventListener('change', e => { dragging = false; cmd({ cmd: 'seek',
 // Volumen propio de Salsamanía. Mientras se arrastra se envía como mucho diez veces por segundo.
 let volumeBusy = false, volumeSent = 0, volumeTimer;
 function showVolume(value) { const r = $('volume'); r.value = value; fill(r); $('volumeText').textContent = value + ' %'; }
+const SPEAKER = 'M3 10v4h4l5 4V6L7 10zm12.500 2a4 4 0 0 0-2-3.500v7a4 4 0 0 0 2-3.500zM13.500 4.200v2.100a6 6 0 0 1 0 11.400v2.100a8 8 0 0 0 0-15.600z';
+const SPEAKER_OFF = 'M3 10v4h4l5 4V6L7 10zm18.400-.600L20 8l-2.500 2.500L15 8l-1.400 1.400 2.500 2.600-2.500 2.600L15 16l2.500-2.500L20 16l1.400-1.400-2.500-2.600z';
+function showMuted(on) {
+  document.querySelector('.volume').classList.toggle('muted', on);
+  $('muteIcon').setAttribute('d', on ? SPEAKER_OFF : SPEAKER);
+  $('mute').setAttribute('aria-pressed', on ? 'true' : 'false');
+  $('mute').setAttribute('aria-label', on ? 'Quitar el silencio' : 'Silenciar');
+}
+$('mute').onclick = () => { const on = !(state && state.muted); showMuted(on); cmd({ cmd: 'mute', on }); };
 function sendVolume() { volumeSent = performance.now(); cmd({ cmd: 'volume', value: +$('volume').value }); }
 $('volume').addEventListener('input', e => {
   volumeBusy = true; showVolume(+e.target.value);
