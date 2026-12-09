@@ -424,6 +424,7 @@ private struct EffectTrimView: View {
             editor.close()
             model.panelExpanded = false
         }
+        .unsavedChanges(editor.canUndo, "El recorte del efecto no se ha guardado.")
     }
 
     private func save() {

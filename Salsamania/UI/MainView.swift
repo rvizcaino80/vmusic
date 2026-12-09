@@ -31,7 +31,7 @@ struct MainView: View {
                 if let panel = model.panel {
                     Color.black.opacity(0.45)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.panel = nil }
+                        .onTapGesture { model.requestPanel(nil) }
                     // El panel sale por la izquierda, junto a la barra lateral.
                     PanelContainer(panel: panel)
                         // En modo compacto el panel ocupa el 90 %: queda a la vista un trozo del fondo para cerrarlo con un clic.
@@ -132,7 +132,7 @@ struct Sidebar: View {
     private func item(_ panel: Panel, _ icon: String, _ help: String, badge: Int = 0, color: Color? = nil) -> some View {
         let active = isActive(panel)
         return Button {
-            model.panel = active ? nil : panel
+            model.requestPanel(active ? nil : panel)
         } label: {
             Group {
                 // "asset:Nombre" usa un icono propio del catálogo; el resto son símbolos del sistema.
@@ -204,11 +204,34 @@ struct PanelHeader<Trailing: View>: View {
             Text(title).font(.gl(.title2).weight(.semibold))
             Spacer()
             trailing
-            // Los paneles se cierran haciendo clic fuera. Esc también los cierra: este botón no se ve.
-            Button("Cerrar panel") { model.panel = nil }
-                .keyboardShortcut(.cancelAction)
-                .buttonStyle(.plain).frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+    }
+}
+
+/// Marca el panel como «con cambios sin guardar»: al cerrarlo con Esc, con un clic fuera o desde la barra lateral
+/// se pregunta antes de perderlos. Guardar o cancelar con los botones del panel no pregunta.
+private struct UnsavedChanges: ViewModifier {
+    let dirty: Bool
+    let message: String
+    @Environment(AppModel.self) private var model
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: dirty ? message : nil, initial: true) { _, value in
+                if let value {
+                    model.unsaved = (owner, value)
+                } else if model.unsaved?.owner == owner {
+                    model.unsaved = nil
+                }
+            }
+            .onDisappear { if model.unsaved?.owner == owner { model.unsaved = nil } }
+    }
+}
+
+extension View {
+    func unsavedChanges(_ dirty: Bool, _ message: String) -> some View {
+        modifier(UnsavedChanges(dirty: dirty, message: message))
     }
 }
 

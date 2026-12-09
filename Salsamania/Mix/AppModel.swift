@@ -83,6 +83,7 @@ final class AppModel {
     var panel: Panel? {
         didSet {
             guard panel != oldValue else { return }
+            unsaved = nil
             // Al abrir un panel de detalle se recuerda desde dónde, para volver ahí al guardar o cancelar.
             if let panel, panel.isDetail, oldValue?.isDetail != true { panelBeforeDetail = oldValue }
             audio.preview.stop()
@@ -194,6 +195,25 @@ final class AppModel {
     func closeDetail() {
         panel = panelBeforeDetail
         panelBeforeDetail = nil
+    }
+
+    /// Lo que se perdería al cerrar el panel que está a la vista (nil si no hay nada sin guardar).
+    /// Lo mantiene al día el propio panel con `.unsavedChanges`.
+    @ObservationIgnored var unsaved: (owner: UUID, message: String)?
+
+    /// Cierre o cambio de panel pedido por el usuario (Esc, clic fuera, barra lateral, menú):
+    /// si hay cambios sin guardar, pregunta antes de perderlos.
+    func requestPanel(_ target: Panel?) {
+        guard target != panel else { return }
+        guard let unsaved else {
+            panel = target
+            return
+        }
+        dialog = AppDialog(title: "¿Descartar los cambios?", message: unsaved.message,
+                           actions: [.init(title: "Descartar", destructive: true) { [weak self] _ in
+                               self?.unsaved = nil
+                               self?.panel = target
+                           }])
     }
     /// Diálogo visible sobre toda la ventana (nil si no hay ninguno).
     var dialog: AppDialog?

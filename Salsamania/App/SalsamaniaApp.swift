@@ -51,14 +51,14 @@ struct SalsamaniaApp: App {
                 Button("Restablecer velocidad") { model?.mixer.activeDeck?.resetSpeed() }
             }
             CommandMenu("Ir") {
-                Button("Biblioteca") { model?.panel = .library }.keyboardShortcut("1", modifiers: .command)
-                Button("Descargar") { model?.panel = .download }.keyboardShortcut("2", modifiers: .command)
-                Button("Agregar MP3") { model?.panel = .addMP3 }.keyboardShortcut("3", modifiers: .command)
-                Button("Historial") { model?.panel = .history }.keyboardShortcut("4", modifiers: .command)
-                Button("Playlists") { model?.panel = .playlists }.keyboardShortcut("5", modifiers: .command)
-                Button("Automatizaciones") { model?.panel = .automations }.keyboardShortcut("6", modifiers: .command)
+                Button("Biblioteca") { model?.requestPanel(.library) }.keyboardShortcut("1", modifiers: .command)
+                Button("Descargar") { model?.requestPanel(.download) }.keyboardShortcut("2", modifiers: .command)
+                Button("Agregar MP3") { model?.requestPanel(.addMP3) }.keyboardShortcut("3", modifiers: .command)
+                Button("Historial") { model?.requestPanel(.history) }.keyboardShortcut("4", modifiers: .command)
+                Button("Playlists") { model?.requestPanel(.playlists) }.keyboardShortcut("5", modifiers: .command)
+                Button("Automatizaciones") { model?.requestPanel(.automations) }.keyboardShortcut("6", modifiers: .command)
                 Divider()
-                Button("Ajustes") { model?.panel = .settings }.keyboardShortcut(",", modifiers: .command)
+                Button("Ajustes") { model?.requestPanel(.settings) }.keyboardShortcut(",", modifiers: .command)
             }
         }
     }
@@ -199,16 +199,20 @@ final class KeyboardMonitor {
                 }
                 return event
             }
-            // Esc en la biblioteca: limpia la búsqueda; dos veces en menos de 1 s restablece los filtros.
-            if event.keyCode == 53, model.panel == .library {
+            // Esc con un panel abierto lo cierra (avisando si hay cambios sin guardar). En la biblioteca, si hay
+            // texto en el buscador primero lo limpia, y otro Esc en menos de 1 s restablece los filtros.
+            if event.keyCode == 53, model.panel != nil {
                 let now = Date()
-                if now.timeIntervalSince(self.lastEscape) < 1 {
-                    model.library.resetFilters()
-                } else {
+                if model.panel == .library, !model.library.search.isEmpty {
                     model.library.search = ""
+                    self.lastEscape = now
+                    window?.makeFirstResponder(nil)
+                } else if model.panel == .library, now.timeIntervalSince(self.lastEscape) < 1 {
+                    model.library.resetFilters()
+                    self.lastEscape = .distantPast
+                } else {
+                    model.requestPanel(nil)
                 }
-                self.lastEscape = now
-                window?.makeFirstResponder(nil)
                 return nil
             }
             guard !editing else { return event }

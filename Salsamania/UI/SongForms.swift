@@ -241,6 +241,18 @@ struct EditPanel: View {
     @State private var pendingCover: (data: Data, ext: String)?
     @State private var previewImage: NSImage?
     @State private var busy = false
+    /// Valores con los que se abrió el formulario, para saber si hay cambios sin guardar.
+    @State private var original: Snapshot?
+
+    private struct Snapshot: Equatable {
+        var name: String, cantante: String, compositor: String, note: String
+        var artists: [Int64?], tags: Set<Int64>, zoom: Double, noCrossfade: Bool, excludedIn: Set<String>
+    }
+
+    private var snapshot: Snapshot {
+        Snapshot(name: name, cantante: cantante, compositor: compositor, note: note, artists: artists, tags: tags,
+                 zoom: zoom, noCrossfade: noCrossfade, excludedIn: excludedIn)
+    }
 
     private var song: Song? { model.library.song(songID) }
 
@@ -344,7 +356,7 @@ struct EditPanel: View {
             // queden alineadas con el título y los botones del panel.
             .padding(.horizontal, -20)
                 HStack {
-                    Button("Editar marcas en la onda") { model.panel = .wave(songID) }
+                    Button("Editar marcas en la onda") { model.requestPanel(.wave(songID)) }
                     Spacer()
                     Button("Cancelar") { model.closeDetail() }
                     Button("Guardar") { save(song) }
@@ -357,6 +369,8 @@ struct EditPanel: View {
         }
         .padding(20)
         .onAppear(perform: load)
+        .unsavedChanges(original != nil && (snapshot != original || pendingCover != nil),
+                        "Los cambios en la información de la canción no se han guardado.")
     }
 
     private func load() {
@@ -371,6 +385,7 @@ struct EditPanel: View {
         noCrossfade = song.noCrossfade
         excludedIn = Set(model.continuous.ambiences.filter { $0.excludes(song.id) }.map(\.id))
         previewImage = CoverStore.shared.image(ytid: song.ytid)
+        original = snapshot
     }
 
     private func setPending(_ cover: (data: Data, ext: String)?) {
@@ -480,6 +495,9 @@ struct AddMP3Panel: View {
         .padding(20)
         .onAppear { takePending() }
         .onChange(of: model.pendingImports) { _, _ in takePending() }
+        .unsavedChanges(file != nil, model.pendingImports.count > 1
+                        ? "Quedan \(model.pendingImports.count) archivos sin importar."
+                        : "El archivo elegido no se ha importado todavía.")
         .onDisappear { model.pendingImports = [] }
     }
 

@@ -24,6 +24,7 @@ struct WavePanel: View {
             if let song { editor.open(source: .song(song), preview: model.audio.preview, settings: model.settings) }
         }
         .onDisappear { editor.close() }
+        .unsavedChanges(editor.canUndo, "Las marcas que has movido no se han guardado.")
     }
 
     private func save() {

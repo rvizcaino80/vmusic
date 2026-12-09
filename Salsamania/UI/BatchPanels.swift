@@ -63,6 +63,7 @@ struct BatchEditPanel: View {
             }
         }
         .padding(20)
+        .unsavedChanges(hasChanges, "Los cambios elegidos no se han aplicado a las canciones.")
     }
 
     private func apply() {
@@ -91,7 +92,7 @@ struct PlaylistDownloadPanel: View {
     let listID: String
     @Environment(AppModel.self) private var model
 
-    private struct Row: Identifiable {
+    private struct Row: Identifiable, Equatable {
         let id: String
         var selected: Bool
         var title: String
@@ -101,6 +102,8 @@ struct PlaylistDownloadPanel: View {
     }
 
     @State private var rows: [Row] = []
+    /// La lista tal como llegó, para saber si se ha revisado algo.
+    @State private var loadedRows: [Row] = []
     @State private var title = ""
     @State private var loading = true
     @State private var failure: String?
@@ -151,6 +154,7 @@ struct PlaylistDownloadPanel: View {
         }
         .padding(20)
         .onAppear(perform: load)
+        .unsavedChanges(rows != loadedRows || !tags.isEmpty, "Lo que has revisado de la playlist se pierde y no se descarga nada.")
     }
 
     private var content: some View {
@@ -258,6 +262,7 @@ struct PlaylistDownloadPanel: View {
                     let artist = Metadata.splitArtists(entry.uploader).joined(separator: ", ")
                     return Row(id: entry.id, selected: !exists, title: model.titleStyle.format(entry.title), artistText: artist, seconds: entry.seconds, exists: exists)
                 }
+                loadedRows = rows
             } catch {
                 failure = error.localizedDescription
             }
