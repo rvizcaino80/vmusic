@@ -20,31 +20,10 @@ struct QueueView: View {
 
     private var transport: some View {
         HStack(spacing: 12) {
-            // El transporte está en la barra de mezcla; aquí va el título de la cola.
+            // El transporte está en la barra de mezcla; aquí van el título de la cola y el buscador.
             Text("Cola de reproducción").font(.gl(.title3).weight(.semibold)).foregroundStyle(Ink.fg)
             Spacer()
-            if !mixer.queue.isEmpty {
-                let toEnd = model.isOptionDown
-                HStack(spacing: 0) {
-                    iconButton(toEnd ? "arrow.down.to.line" : "arrow.up.to.line", help: toEnd ? "Mover al final" : "Mover al inicio (⌥: al final)") {
-                        mixer.moveSelected(toEnd: toEnd)
-                    }
-                    groupDivider
-                    iconButton("chevron.up", help: "Subir") { mixer.moveSelected(by: -1) }
-                    groupDivider
-                    iconButton("chevron.down", help: "Bajar") { mixer.moveSelected(by: 1) }
-                    groupDivider
-                    iconButton("trash", help: "Quitar de la cola (Supr)") { mixer.removeSelected() }
-                }
-                .modifier(BarGroup())
-                .disabled(!mixer.hasSelection)
-                HStack(spacing: 0) {
-                    deckButton(mixer.deckA, color: model.theme.waveA)
-                    groupDivider
-                    deckButton(mixer.deckB, color: model.theme.waveB)
-                }
-                .modifier(BarGroup())
-            }
+            if mixer.queue.count > 3 { searchField }
         }
     }
 
@@ -129,9 +108,30 @@ struct QueueView: View {
             // División sutil entre la lista y la barra inferior.
             Rectangle().fill(Ink.fg.opacity(0.14)).frame(height: 1)
             HStack(spacing: 12) {
-                QueueSummary(mixer: mixer)
+                // Controles de la fila seleccionada: mover, quitar y cargar en un deck.
+                if !mixer.queue.isEmpty {
+                    let toEnd = model.isOptionDown
+                    HStack(spacing: 0) {
+                        iconButton(toEnd ? "arrow.down.to.line" : "arrow.up.to.line", help: toEnd ? "Mover al final" : "Mover al inicio (⌥: al final)") {
+                            mixer.moveSelected(toEnd: toEnd)
+                        }
+                        groupDivider
+                        iconButton("chevron.up", help: "Subir") { mixer.moveSelected(by: -1) }
+                        groupDivider
+                        iconButton("chevron.down", help: "Bajar") { mixer.moveSelected(by: 1) }
+                        groupDivider
+                        iconButton("trash", help: "Quitar de la cola (Supr)") { mixer.removeSelected() }
+                    }
+                    .modifier(BarGroup())
+                    .disabled(!mixer.hasSelection)
+                    HStack(spacing: 0) {
+                        deckButton(mixer.deckA, color: model.theme.waveA)
+                        groupDivider
+                        deckButton(mixer.deckB, color: model.theme.waveB)
+                    }
+                    .modifier(BarGroup())
+                }
                 Spacer()
-                if mixer.queue.count > 3 { searchField }
                 // Acciones de la cola agrupadas en una sola pieza con divisores.
                 HStack(spacing: 0) {
                     if let label = mixer.undoLabel {
@@ -208,41 +208,6 @@ struct QueueView: View {
             .strokeBorder(searchFocused ? AnyShapeStyle(model.theme.waveA) : AnyShapeStyle(Ink.fg.opacity(0.28)), lineWidth: searchFocused ? 1.5 : 1))
         .contentShape(Rectangle())
         .onTapGesture { searchFocused = true }
-    }
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "es_CO")
-        f.dateFormat = "h:mm a"
-        return f
-    }()
-
-    static func describe(_ date: Date) -> String {
-        let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: date)).day ?? 0
-        let time = timeFormatter.string(from: date)
-        switch days {
-        case 0: return "Termina hoy a las \(time)"
-        case 1: return "Termina mañana a las \(time)"
-        case 2: return "Termina pasado mañana a las \(time)"
-        default: return "Termina aproximadamente en \(days) días"
-        }
-    }
-}
-
-/// Conteo y hora estimada de fin. Vista aparte: la hora depende de la posición de los decks,
-/// que cambia 30 veces por segundo, y así no arrastra al resto de la cola.
-private struct QueueSummary: View {
-    let mixer: Mixer
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(mixer.queue.count == 1 ? "1 canción restante" : "\(mixer.queue.count) canciones")
-            if let end = mixer.estimatedEnd { Text(QueueView.describe(end)) }
-        }
-        .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.7))
-        .lineLimit(1)
-        .fixedSize()
     }
 }
 
