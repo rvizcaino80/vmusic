@@ -125,11 +125,35 @@ private struct SideUpNext: View {
             SideTitle(text: "A continuación")
             if let song = deck?.song ?? mixer.queue.first?.song {
                 HStack(alignment: .top, spacing: 12) {
-                    SmallCover(ytid: song.ytid).frame(width: 64, height: 64)
+                    // Igual que en el deck: la portada se amplía, el título edita y el artista filtra la biblioteca.
+                    Button { model.coverSong = song } label: {
+                        SmallCover(ytid: song.ytid).frame(width: 64, height: 64)
+                    }
+                    .buttonStyle(.plain)
+                    .tip("Ver la portada en grande")
+                    .accessibilityLabel("Ver la portada de \(song.name)")
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(song.name).font(.gl(.body).weight(.semibold)).foregroundStyle(Ink.fg).lineLimit(2)
-                        Text(song.artistsJoined.isEmpty ? "Sin artista" : song.artistsJoined)
-                            .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.6)).lineLimit(1)
+                        Button { model.panel = .edit(song.id) } label: {
+                            Text(song.name).font(.gl(.body).weight(.semibold)).foregroundStyle(Ink.fg)
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                        }
+                        .buttonStyle(.plain)
+                        .tip("Editar información")
+                        HStack(spacing: 5) {
+                            if song.artists.isEmpty {
+                                Text("Sin artista")
+                            } else {
+                                ForEach(Array(song.artists.enumerated()), id: \.element.id) { index, artist in
+                                    Button(artist.name + (index < song.artists.count - 1 ? "," : "")) {
+                                        model.library.showOnly(artistID: artist.id)
+                                        model.panel = .library
+                                    }
+                                    .buttonStyle(.plain)
+                                    .tip("Ver canciones de este artista")
+                                }
+                            }
+                        }
+                        .font(.gl(.callout)).foregroundStyle(Ink.fg.opacity(0.6)).lineLimit(1)
                         HStack(spacing: 6) {
                             if let deck {
                                 Text(deck.name).font(.gl(size: 11, weight: .bold)).foregroundStyle(Ink.onDeck)
@@ -174,7 +198,6 @@ private struct SideSession: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SideTitle(text: "Sesión")
             // El tiempo transcurrido solo necesita refrescarse de vez en cuando.
             TimelineView(.periodic(from: .now, by: 20)) { context in
                 row("Tiempo", model.sessionStart.map { SideFormat.span(context.date.timeIntervalSince($0)) } ?? "Sin empezar")
