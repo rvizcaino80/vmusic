@@ -35,6 +35,14 @@ enum QueueOps {
         return move(items, selected: selected, to: last + 2)
     }
 
+    /// Índice donde empieza el bloque final de elementos automáticos (`count` si la lista no termina en uno).
+    /// Lo que se añade a mano «al final» va ahí: delante de lo que puso la música continua.
+    static func autoTailStart<T>(_ items: [T], isAuto: (T) -> Bool) -> Int {
+        var index = items.count
+        while index > 0, isAuto(items[index - 1]) { index -= 1 }
+        return index
+    }
+
     /// Aleatorio: primero las menos reproducidas; los empates quedan en el orden (ya barajado) recibido.
     static func leastPlayedFirst<T>(_ items: [T], playCount: (T) -> Int) -> [T] {
         items.enumerated().sorted { (playCount($0.element), $0.offset) < (playCount($1.element), $1.offset) }.map(\.element)
@@ -315,12 +323,40 @@ final class Mixer {
     func add(_ songs: [Song], mode: AddMode, ignoreMarks: Bool = false, auto: Bool = false) {
         guard !songs.isEmpty else { return }
         let entries = songs.map { QueueEntry(song: $0, ignoreMarks: ignoreMarks, auto: auto) }
+        // Lo añadido a mano queda delante de las automáticas del final; las automáticas van siempre al final.
+        let end = auto ? queue.count : QueueOps.autoTailStart(queue) { $0.auto }
         switch mode {
         case .prepend: queue.insert(contentsOf: entries, at: 0)
-        case .append: queue.append(contentsOf: entries)
-        case .random: queue.append(contentsOf: QueueOps.leastPlayedFirst(entries.shuffled()) { $0.song.playCount })
+        case .append: queue.insert(contentsOf: entries, at: end)
+        case .random: queue.insert(contentsOf: QueueOps.leastPlayedFirst(entries.shuffled()) { $0.song.playCount }, at: end)
         }
         loadPlayers()
+    }
+
+    /// Cuántas canciones de la cola puso la música continua.
+    var autoCount: Int { queue.filter(\.auto).count }
+
+    /// Quita de la cola las canciones automáticas, dejando como mucho las `keep` primeras. No se puede deshacer:
+    /// la música continua las repone sola.
+    func removeAuto(keeping keep: Int = 0) {
+        var kept = 0
+        var removed: Set<UUID> = []
+        for entry in queue where entry.auto {
+            if kept < keep { kept += 1 } else { removed.insert(entry.id) }
+        }
+        guard !removed.isEmpty else { return }
+        queue.removeAll { removed.contains($0.id) }
+        selection.subtract(removed)
+    }
+
+    /// Una canción automática que el usuario mueve a mano pasa a ser suya: ya no se reemplaza ni cuenta como automática.
+    private func claim(_ entries: [QueueEntry], where moved: (QueueEntry) -> Bool) -> [QueueEntry] {
+        entries.map { entry in
+            guard entry.auto, moved(entry) else { return entry }
+            var own = entry
+            own.auto = false
+            return own
+        }
     }
 
     /// Inserta canciones en una posición concreta de la cola (arrastrar desde la biblioteca).
@@ -390,16 +426,16 @@ final class Mixer {
     }
 
     func moveSelected(toEnd: Bool) {
-        queue = QueueOps.move(queue, selected: isSelected, to: toEnd ? queue.count : 0)
+        queue = QueueOps.move(claim(queue, where: isSelected), selected: isSelected, to: toEnd ? queue.count : 0)
     }
 
     func moveSelected(by delta: Int) {
-        queue = QueueOps.shift(queue, selected: isSelected, by: delta)
+        queue = QueueOps.shift(claim(queue, where: isSelected), selected: isSelected, by: delta)
     }
 
     /// Mueve las filas seleccionadas para que queden delante de la fila `index` (arrastre).
     func moveSelected(to index: Int) {
-        queue = QueueOps.move(queue, selected: isSelected, to: index)
+        queue = QueueOps.move(claim(queue, where: isSelected), selected: isSelected, to: index)
     }
 
     func removeSelected() {
@@ -421,7 +457,7 @@ final class Mixer {
     /// Mueve una fila concreta para que quede delante de la fila `index` (control remoto).
     func move(entry id: UUID, to index: Int) {
         guard queue.contains(where: { $0.id == id }) else { return }
-        queue = QueueOps.move(queue, selected: { $0.id == id }, to: min(max(0, index), queue.count))
+        queue = QueueOps.move(claim(queue) { $0.id == id }, selected: { $0.id == id }, to: min(max(0, index), queue.count))
     }
 
     func clear() {
@@ -477,7 +513,7 @@ final class Mixer {
         for deck in audio.decks {
             if let song = deck.song { items.append(["id": Int(song.id), "full": false]) }
         }
-        items += queue.map { ["id": Int($0.song.id), "full": $0.ignoreMarks] }
+        items += queue.map { ["id": Int($0.song.id), "full": $0.ignoreMarks, "auto": $0.auto] }
         UserDefaults.standard.set(items, forKey: Self.savedKey)
     }
 
@@ -486,7 +522,7 @@ final class Mixer {
         guard queue.isEmpty, let items = UserDefaults.standard.array(forKey: Self.savedKey) as? [[String: Any]] else { return 0 }
         let entries: [QueueEntry] = items.compactMap { item in
             guard let id = item["id"] as? Int, let song = lookup(Int64(id)) else { return nil }
-            return QueueEntry(song: song, ignoreMarks: item["full"] as? Bool ?? false)
+            return QueueEntry(song: song, ignoreMarks: item["full"] as? Bool ?? false, auto: item["auto"] as? Bool ?? false)
         }
         guard !entries.isEmpty else { return 0 }
         restoring = true

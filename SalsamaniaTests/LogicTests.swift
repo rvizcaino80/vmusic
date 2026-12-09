@@ -211,6 +211,30 @@ final class MixLogicTests: XCTestCase {
         XCTAssertEqual(more.map { $0.tags[0].id }, [1, 1, 1])
     }
 
+    func testAutoTailStart() {
+        // true = automática. Lo manual «al final» entra delante del bloque final de automáticas.
+        XCTAssertEqual(QueueOps.autoTailStart([false, false, true, true]) { $0 }, 2)
+        XCTAssertEqual(QueueOps.autoTailStart([true, false, true]) { $0 }, 2)
+        XCTAssertEqual(QueueOps.autoTailStart([true, true]) { $0 }, 0)
+        XCTAssertEqual(QueueOps.autoTailStart([true, false]) { $0 }, 2)
+        XCTAssertEqual(QueueOps.autoTailStart([Bool]()) { $0 }, 0)
+    }
+
+    func testContinuousMixKeepsRoundsOneByOne() {
+        // Reponer de una en una da el mismo orden de géneros que pedir la tanda entera.
+        let songs = (1...10).map { song(Int64($0), tag: 1, artist: Int64($0)) } + (11...20).map { song(Int64($0), tag: 2, artist: Int64($0)) }
+        var run = ContinuousMix.Run()
+        var pool = songs
+        var tags: [Int64] = []
+        for _ in 0..<8 {
+            let picked = ContinuousMix.pick(count: 1, from: pool, sizes: [1: 3, 2: 1], run: &run, startTag: 2, shuffle: { $0 })
+            XCTAssertEqual(picked.count, 1)
+            tags.append(picked[0].tags[0].id)
+            pool.removeAll { $0.id == picked[0].id }
+        }
+        XCTAssertEqual(tags, [2, 1, 1, 1, 2, 1, 1, 1])
+    }
+
     func testContinuousMixStopsWithoutSongs() {
         let songs = (1...4).map { song(Int64($0), tag: 3, artist: Int64($0)) }
         var run = ContinuousMix.Run()

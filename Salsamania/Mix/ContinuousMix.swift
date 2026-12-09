@@ -1,6 +1,6 @@
 import Foundation
 
-/// Música continua: elige canciones para rellenar la cola cuando se vacía. Va por vueltas: en cada una,
+/// Música continua: elige las canciones automáticas que la cola lleva siempre al final. Va por vueltas: en cada una,
 /// a cada género con canciones le toca una tanda seguida del tamaño que el usuario le puso en el ambiente.
 enum ContinuousMix {
     /// Dónde va la música continua: la tanda en curso y los géneros que faltan en la vuelta.
@@ -11,8 +11,9 @@ enum ContinuousMix {
         var pending: [Int64] = []
     }
 
-    /// Cuántas canciones se añaden cada vez que la cola se vacía.
-    static let batch = 5
+    /// Canciones automáticas que la cola lleva por adelantado si no se ha cambiado en Ajustes, y sus límites.
+    static let defaultAhead = 5
+    static let aheadRange = 1...10
 
     /// Elige hasta `count` canciones de `songs`, que debe llegar ya barajado: aquí el orden de entrada desempata.
     /// - `sizes`: canciones por tanda de cada etiqueta; 0 o ausente significa que no suena.
@@ -103,7 +104,7 @@ final class ContinuousPlay {
     private static let legacyRunKey = "continuous.runLength"
     private static let legacyWeightsKey = "continuous.weights"
 
-    /// Con esto activado, la cola se rellena sola cuando se vacía mientras suena música.
+    /// Con esto activado, la cola lleva siempre al final unas cuantas canciones automáticas mientras suena música.
     var enabled: Bool {
         didSet {
             UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
@@ -121,11 +122,14 @@ final class ContinuousPlay {
             guard activeID != oldValue else { return }
             UserDefaults.standard.set(activeID, forKey: Self.activeKey)
             run = ContinuousMix.Run()
+            onAmbienceChange?()
         }
     }
 
     @ObservationIgnored var run = ContinuousMix.Run()
     @ObservationIgnored var onChange: (() -> Void)?
+    /// Se llama al pasar a otro ambiente, para cambiar las automáticas que aún no han sonado.
+    @ObservationIgnored var onAmbienceChange: (() -> Void)?
 
     var active: Ambience { ambiences.first { $0.id == activeID } ?? ambiences[0] }
 

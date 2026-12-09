@@ -500,7 +500,7 @@ struct ModernMixBar: View {
                 .toggleStyle(CheckToggleStyle())
                 .foregroundStyle(Ink.fg.opacity(0.85))
                 .fixedSize()
-                .tip("Si la cola se vacía mientras suena música, se rellena sola con el ambiente activo de Automatizaciones")
+                .tip("Mientras suena música, la cola lleva siempre al final unas canciones del ambiente activo. Lo que añadas a mano queda delante. El número se cambia en Ajustes")
         }
     }
 }

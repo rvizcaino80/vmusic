@@ -261,6 +261,11 @@ struct SettingsPanel: View {
                         .helpTip("Cada canción se sube o se baja según su volumen medido, para que todas suenen a un nivel parecido. No cambia la canción por dentro: las partes suaves siguen suaves. Una canción aún sin medir suena tal cual")
                     Toggle("Limitador en la salida", isOn: $settings.outputLimiter)
                         .helpTip("Evita la saturación cuando suenan a la vez dos decks y un efecto, o cuando el volumen parejo sube una canción grabada muy bajo")
+                    LabeledContent("Canciones automáticas en la cola") {
+                        Stepper(settings.continuousAhead == 1 ? "1 canción" : "\(settings.continuousAhead) canciones",
+                                value: $settings.continuousAhead, in: ContinuousMix.aheadRange)
+                    }
+                    .helpTip("Con la música continua activa, la cola lleva siempre al final este número de canciones elegidas por el ambiente, para que veas qué viene. Lo que añadas a mano queda delante de ellas")
                     Toggle("Mini reproductor en el notch", isOn: $settings.showNotch)
                         .helpTip("En pantallas con notch: al pasar el ratón por el notch se despliega con la canción que suena, la siguiente y los controles")
                 }

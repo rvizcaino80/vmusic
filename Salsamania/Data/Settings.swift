@@ -46,6 +46,8 @@ final class AppSettings {
     var outputLimiter: Bool { didSet { defaults.set(outputLimiter, forKey: "outputLimiter"); onChange?() } }
     /// Mostrar en cada deck el ajuste de velocidad del tempo igualado («Mix −2»).
     var showMixAdjustment: Bool { didSet { defaults.set(showMixAdjustment, forKey: "showMixAdjustment") } }
+    /// Canciones automáticas que la música continua mantiene al final de la cola.
+    var continuousAhead: Int { didSet { defaults.set(continuousAhead, forKey: "continuousAhead"); onChange?() } }
     /// Mini reproductor que se despliega al pasar el ratón por el notch.
     var showNotch: Bool { didSet { defaults.set(showNotch, forKey: "showNotch") } }
 
@@ -72,6 +74,8 @@ final class AppSettings {
         outputLimiter = defaults.object(forKey: "outputLimiter") as? Bool ?? true
         showMixAdjustment = defaults.object(forKey: "showMixAdjustment") as? Bool ?? true
         showNotch = defaults.object(forKey: "showNotch") as? Bool ?? true
+        let ahead = defaults.object(forKey: "continuousAhead") as? Int ?? ContinuousMix.defaultAhead
+        continuousAhead = min(ContinuousMix.aheadRange.upperBound, max(ContinuousMix.aheadRange.lowerBound, ahead))
         AppSettings.current = self
     }
 

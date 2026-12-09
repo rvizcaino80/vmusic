@@ -292,7 +292,16 @@ final class AppModel {
         scheduleTitleRefresh()
         streamPreview.outputDeviceUID = { [settings] in settings.previewDeviceUID }
         streamPreview.onError = { [weak self] message in self?.showToast(message, error: true) }
-        continuous.onChange = { [weak self] in self?.scheduleRefill() }
+        continuous.onChange = { [weak self] in
+            guard let self else { return }
+            // Al apagarla se van las automáticas que aún no han sonado; al encenderla, se rellena.
+            if self.continuous.enabled { self.scheduleRefill() } else { self.mixer.removeAuto() }
+        }
+        continuous.onAmbienceChange = { [weak self] in
+            // Las automáticas pendientes eran del ambiente anterior: se cambian por las del nuevo.
+            self?.mixer.removeAuto()
+            self?.scheduleRefill()
+        }
         mixer.onDeckLoaded = { [weak self] deck in
             self?.scheduleRefill()
             self?.schedulePendingDeletions()
@@ -666,11 +675,15 @@ final class AppModel {
         }
     }
 
-    /// Con la música continua activa, añade una tanda a la cola cuando esta se vacía mientras suena música.
-    /// Sin nada sonando no actúa: así no rellena al abrir la app ni tras una nueva sesión.
+    /// Con la música continua activa, mantiene al final de la cola las canciones automáticas que piden los Ajustes:
+    /// repone las que van sonando o se quitan, y recorta si el número bajó.
+    /// Sin nada sonando no añade: así no rellena al abrir la app ni tras una nueva sesión.
     private func refillQueue() {
-        guard continuous.enabled, mixer.queue.isEmpty, mixer.isAnySounding, !Self.isTestRun else { return }
-        mixer.add(pickForAmbience(), mode: .append, auto: true)
+        guard continuous.enabled, !Self.isTestRun else { return }
+        let missing = settings.continuousAhead - mixer.autoCount
+        if missing < 0 { mixer.removeAuto(keeping: settings.continuousAhead) }
+        guard missing > 0, mixer.isAnySounding else { return }
+        mixer.add(pickForAmbience(count: missing), mode: .append, auto: true)
     }
 
     /// Guarda el tempo marcado a mano en «Marcar tempo». Queda fijo frente a los análisis automáticos.
@@ -702,8 +715,8 @@ final class AppModel {
         return song.tags.allSatisfy { tag in weights[tag.id].map { $0 > 0 } ?? true }
     }
 
-    /// Elige la siguiente tanda del ambiente activo, sin lo que está en los decks o en la cola.
-    private func pickForAmbience() -> [Song] {
+    /// Elige las siguientes `count` canciones del ambiente activo, sin lo que está en los decks o en la cola.
+    private func pickForAmbience(count: Int) -> [Song] {
         let ambience = continuous.active
         let weights = weights(of: ambience)
         let inUse = Set(audio.decks.compactMap { $0.song?.id }).union(mixer.queue.map(\.song.id))
@@ -720,13 +733,13 @@ final class AppModel {
         // Primero lo que no ha sonado en la sesión; si no alcanza, se permite repetir empezando por lo más antiguo.
         let playedOrder = sessionPlays.map(\.songID)
         let played = Set(playedOrder)
-        var picked = ContinuousMix.pick(count: ContinuousMix.batch, from: eligible.filter { !played.contains($0.id) }.shuffled(), sizes: weights,
+        var picked = ContinuousMix.pick(count: count, from: eligible.filter { !played.contains($0.id) }.shuffled(), sizes: weights,
                                         run: &run, startTag: startTag, lastArtists: Set(previous?.artists.map(\.id) ?? []))
-        if picked.count < ContinuousMix.batch {
+        if picked.count < count {
             var position: [Int64: Int] = [:]
             for (index, id) in playedOrder.enumerated() { position[id] = index }
             let replay = eligible.filter { played.contains($0.id) }.sorted { (position[$0.id] ?? 0) < (position[$1.id] ?? 0) }
-            picked += ContinuousMix.pick(count: ContinuousMix.batch - picked.count, from: replay, sizes: weights,
+            picked += ContinuousMix.pick(count: count - picked.count, from: replay, sizes: weights,
                                          run: &run, startTag: startTag, lastArtists: Set((picked.last ?? previous)?.artists.map(\.id) ?? []),
                                          preferLeastPlayed: false)
         }
@@ -760,7 +773,8 @@ final class AppModel {
             self.continuous.activeID = ambienceID
             if !self.continuous.enabled { self.continuous.enabled = true }
             self.continuous.run = ContinuousMix.Run()
-            let songs = self.pickForAmbience()
+            // Dos van directas a los decks; el resto queda en la cola como automáticas.
+            let songs = self.pickForAmbience(count: self.settings.continuousAhead + 2)
             guard !songs.isEmpty else {
                 self.showToast("El ambiente «\(ambience.name)» no tiene canciones disponibles", error: true)
                 return
@@ -927,6 +941,7 @@ final class AppModel {
         audio.applyDevices()
         audio.applyBaseSpeed()
         audio.applyLevels()
+        scheduleRefill()
         if library.deselectedTags.isSuperset(of: settings.excludedTagIDs) == false { library.excludedTagsChanged() }
     }
 
