@@ -351,9 +351,16 @@ private struct ModernDeckTime: View {
     let deck: Deck
 
     var body: some View {
+        // El texto solo cambia una vez por segundo, así que la animación no corre en cada avance.
+        let remaining = "-" + Song.format(seconds: max(0, deck.endMark - deck.position))
+        let fading = deck.status == .fading
         VStack(alignment: .trailing, spacing: 0) {
-            Text("-" + Song.format(seconds: max(0, deck.endMark - deck.position)))
-                .font(.gl(size: 26, weight: .semibold).monospacedDigit()).foregroundStyle(Ink.fg)
+            Text(remaining)
+                .font(.gl(size: 26, weight: .semibold).monospacedDigit())
+                .foregroundStyle(fading ? Color.red : Ink.fg)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy(duration: 0.3), value: remaining)
+                .animation(.easeInOut(duration: 0.3), value: fading)
             Text(Song.format(seconds: deck.endMark))
                 .font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(0.5))
         }
