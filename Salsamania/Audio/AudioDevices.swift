@@ -60,18 +60,40 @@ final class OutputEngine {
     private(set) var deviceID: AudioDeviceID?
     var onReconfigured: (() -> Void)?
     private var observer: NSObjectProtocol?
+    /// Lo último que pidió el usuario en Ajustes ("" = salida predeterminada).
+    private var requestedUID: String?
 
     init() {
         _ = engine.mainMixerNode
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self else { return }
             AudioLog.write("Motor de audio: cambio de configuración · salida \(AudioLog.describe(self.engine.outputNode.outputFormat(forBus: 0)))")
+            self.reassertDevice()
             self.start()
             self.onReconfigured?()
         }
     }
 
-    func setDevice(uid: String) {
+    /// Si el motor se reconfigura solo (por ejemplo al cambiar la salida predeterminada del Mac),
+    /// se vuelve a fijar el dispositivo en el que estaba, siempre que siga conectado.
+    private func reassertDevice() {
+        guard !engine.isRunning, var id = deviceID, let unit = engine.outputNode.audioUnit,
+              AudioDevices.outputs().contains(where: { $0.id == id }) else { return }
+        var current = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &size)
+        guard current != id else { return }
+        let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, size)
+        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
+        AudioLog.write("Motor de audio: se mantiene la salida \(id) (estado \(status))")
+    }
+
+    /// `keepCurrent`: hay algo sonando. En ese caso, si el usuario no eligió otra salida y el dispositivo
+    /// actual sigue conectado, no se toca nada aunque cambie la salida predeterminada del Mac.
+    func setDevice(uid: String, keepCurrent: Bool = false) {
+        if keepCurrent, uid == requestedUID, engine.isRunning, let current = deviceID,
+           AudioDevices.outputs().contains(where: { $0.id == current }) { return }
+        requestedUID = uid
         let target = AudioDevices.resolve(uid: uid)
         guard target != deviceID || !engine.isRunning else { return }
         let wasRunning = engine.isRunning

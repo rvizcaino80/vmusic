@@ -223,8 +223,9 @@ final class AudioCore {
 
     func applyDevices() {
         refreshDevices()
-        main.setDevice(uid: settings.deckDeviceUID)
-        cue.setDevice(uid: settings.previewDeviceUID)
+        // Con música sonando no se cambia de salida mientras el dispositivo actual siga conectado.
+        main.setDevice(uid: settings.deckDeviceUID, keepCurrent: decks.contains { $0.status.isSounding })
+        cue.setDevice(uid: settings.previewDeviceUID, keepCurrent: preview.isPlaying)
         updateDucking()
     }
 
