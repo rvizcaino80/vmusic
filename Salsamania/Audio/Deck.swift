@@ -365,7 +365,7 @@ final class Deck {
     var isTempoSynced: Bool { abs(syncFactor - 1) >= 0.001 }
 
     func changeSpeed(by delta: Int) {
-        // Bloqueado también para el teclado (↑/↓, ⌘Z) mientras dura el tempo igualado.
+        // Bloqueado también para el teclado (⌘Z) mientras dura el tempo igualado.
         guard !isTempoSynced else { return }
         guard let song, status != .empty, status != .loading else { return }
         let value = min(50, max(-50, speedAdded + delta))

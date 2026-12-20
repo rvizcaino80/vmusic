@@ -46,9 +46,13 @@ struct SalsamaniaApp: App {
                 Button("Reiniciar canción (⌘←)") { model?.mixer.restartCurrent() }
                 Divider()
                 // ⌘Z, ⌘⇧Z y ⌘⌥⇧Z también funcionan cuando no se está escribiendo (ver KeyboardMonitor).
-                Button("Más velocidad (↑)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
-                Button("Menos velocidad (↓)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
-                Button("Restablecer velocidad") { model?.mixer.activeDeck?.resetSpeed() }
+                Button("Más velocidad (⌘⇧Z)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
+                Button("Menos velocidad (⌘Z)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
+                Button("Restablecer velocidad (⌘⌥⇧Z)") { model?.mixer.activeDeck?.resetSpeed() }
+                Divider()
+                // ↑ y ↓ tampoco son atajos de menú: en tablas y listas deben mover la selección (ver KeyboardMonitor).
+                Button("Subir volumen (↑)") { model?.audio.stepVolume(by: 0.05) }
+                Button("Bajar volumen (↓)") { model?.audio.stepVolume(by: -0.05) }
             }
             CommandMenu("Ir") {
                 Button("Biblioteca") { model?.requestPanel(.library) }.keyboardShortcut("1", modifiers: .command)
@@ -265,6 +269,13 @@ final class KeyboardMonitor {
                 if !event.isARepeat { model.mixer.togglePlayPause() }
                 return nil
             }
+            // ↑ / ↓: volumen de Salsamanía ±5 %, también con la tecla mantenida. Solo si el foco no está en una
+            // tabla, lista u otro control que use las flechas.
+            if event.keyCode == 126 || event.keyCode == 125, flags.isDisjoint(with: [.command, .control, .option]),
+               !self.focusUsesArrows(in: window) {
+                model.audio.stepVolume(by: event.keyCode == 126 ? 0.05 : -0.05)
+                return nil
+            }
             guard let deck = model.mixer.activeDeck else { return event }
             // ⌘Z / ⌘⇧Z: velocidad −1 / +1. ⌘⌥⇧Z: restablecer.
             if event.keyCode == 6, flags.contains(.command), !flags.contains(.control) {
@@ -280,8 +291,6 @@ final class KeyboardMonitor {
             switch event.keyCode {
             case 123: deck.seekBy(-5)
             case 124: deck.seekBy(5)
-            case 126: deck.changeSpeed(by: 1)
-            case 125: deck.changeSpeed(by: -1)
             default: return event
             }
             return nil

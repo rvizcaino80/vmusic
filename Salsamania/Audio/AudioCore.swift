@@ -152,6 +152,13 @@ final class AudioCore {
         }
     }
 
+    /// Sube o baja el volumen un paso (atajos ↑/↓ y menú), ajustado a múltiplos del paso y sin salir de 0…1.
+    func stepVolume(by step: Double) {
+        let size = abs(step)
+        guard size > 0 else { return }
+        volume = min(1, max(0, ((volume + step) / size).rounded() * size))
+    }
+
     /// Silencio: corta la salida principal sin perder el volumen elegido. No se guarda: la app siempre abre con sonido.
     var isMuted = false { didSet { applyVolume() } }
 
