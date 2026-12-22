@@ -48,13 +48,37 @@ struct ModernCard: View {
     }
 }
 
+/// Dónde está el disco dentro del deck, para ponerle el gorro de temporada.
+private struct DiscBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = nextValue() ?? value }
+}
+
 /// Deck: portada girando en pequeño, datos de la canción, tiempo restante, onda y controles.
 struct ModernDeckView: View {
     let deck: Deck
     let color: Color
     @Environment(AppModel.self) private var model
     @Environment(\.isCompact) private var compact
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    @State private var moment: SeasonMoment?
+    @State private var hatSwings = 0
+
+    private var seasonMotion: Bool { model.settings.seasonAnimations && !reduceMotion }
+    /// Hay un panel o un diálogo encima y lo de detrás está desenfocado. El fondo animado se quita mientras tanto:
+    /// cada copo que se mueve obligaría a recalcular el desenfoque de toda la ventana en cada fotograma.
+    private var covered: Bool {
+        model.panel != nil || model.dialog != nil || model.shareCard != nil || model.coverSong != nil || model.tapTempoSongID != nil
+    }
+    private var otherDeck: Deck { deck === model.audio.deckA ? model.audio.deckB : model.audio.deckA }
+
+    /// En Halloween, al empezar una mezcla un murciélago vuela del deck que sale al que entra.
+    private func flyBat(outgoing: Bool) {
+        guard model.settings.season == .halloween else { return }
+        let fromA = (deck === model.audio.deckA) == outgoing
+        moment = SeasonMoment(kind: .bat(rightward: fromA, delay: outgoing ? 0 : SeasonAmbienceView.batCrossing))
+    }
 
     private var statusText: String {
         switch deck.status {
@@ -82,11 +106,34 @@ struct ModernDeckView: View {
         .frame(maxWidth: .infinity)
         // El deck que suena se distingue por el borde de su color. Mientras sale en la mezcla, ese borde
         // se apaga al ritmo del crossfade, igual que el contenido.
+        .background {
+            if let season = model.settings.season, seasonMotion, !covered {
+                SeasonAmbience(season: season, dark: Ink.windowDark, moment: moment).padding(1.5).allowsHitTesting(false)
+            }
+        }
+        .onChange(of: deck.status) { if deck.status == .fading { flyBat(outgoing: true) } }
+        .onChange(of: otherDeck.status) { if otherDeck.status == .fading { flyBat(outgoing: false) } }
+        // Confeti al llegar el 1 de enero.
+        .onChange(of: model.settings.today) { _, now in
+            if model.settings.season == .newYear, Season.isNewYearMidnight(now) { moment = SeasonMoment(kind: .confetti) }
+        }
         .background(ModernCard(line: deck.status == .playing ? color : Ink.cardLine, lineWidth: deck.status == .playing ? 1.5 : 1))
         .overlay { FadingDeckBorder(deck: deck, color: color) }
         // Justo antes de entrar, un trozo de ese borde gira cada vez más rápido hasta cerrarlo.
-        .overlay { ArmingBorder(deck: deck, other: deck === model.audio.deckA ? model.audio.deckB : model.audio.deckA,
+        .overlay { ArmingBorder(deck: deck, other: otherDeck,
                                 mixer: model.mixer, color: color) }
+        // El gorro va encima de la tarjeta y no dentro: sobresale del disco y del borde del deck.
+        .overlayPreferenceValue(DiscBounds.self) { disc in
+            if let season = model.settings.season, let disc {
+                GeometryReader { geo in
+                    let frame = geo[disc]
+                    DeckFadeOpacity(deck: deck) { SwingingHat(season: season, size: frame.width, swings: hatSwings).equatable() }
+                        .position(x: frame.midX, y: frame.midY)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: deck.status) { if deck.status == .playing && seasonMotion { hatSwings += 1 } }
         .animation(.easeInOut(duration: 0.3), value: deck.status)
         .animation(.easeOut(duration: 0.45), value: deck.song?.id)
         .onHover { hovering = $0 }
@@ -99,6 +146,7 @@ struct ModernDeckView: View {
                        canEject: deck.canEject, eject: deck.eject,
                        showCover: deck.song.map { song in { model.coverSong = song } }, optionDown: model.isOptionDown)
                     .frame(width: 76, height: 76)
+                    .anchorPreference(key: DiscBounds.self, value: .bounds) { $0 }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(deck.name)

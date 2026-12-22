@@ -322,6 +322,15 @@ struct SettingsPanel: View {
                     LabeledContent("Esquema de color") {
                         InputPicker(options: [("dark", "Oscuro"), ("light", "Claro")], selection: $settings.modernScheme)
                     }
+                    LabeledContent("Temporada") {
+                        InputPicker(options: [(Season.automatic, "Automática")] + Season.allCases.map { ($0.rawValue, $0.label) } + [(Season.off, "Desactivada")],
+                                    selection: $settings.seasonMode)
+                    }
+                    .helpTip("Pone un gorro a los CD según la época del año")
+                    if settings.seasonMode != Season.off {
+                        Toggle("Animaciones de temporada", isOn: $settings.seasonAnimations)
+                            .helpTip("Nieve, destellos o niebla en el fondo de los decks. No se muestran con «Reducir movimiento» activado en macOS")
+                    }
                 }
                 Section("Tempo, tonalidad y volumen") {
                     LabeledContent("Canciones analizadas") {

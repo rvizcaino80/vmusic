@@ -34,6 +34,13 @@ final class AppSettings {
     /// Esquema de color de la interfaz: "dark" o "light".
     var modernScheme: String { didSet { defaults.set(modernScheme, forKey: "modernScheme"); onChange?() } }
     var modernIsDark: Bool { modernScheme != "light" }
+    /// Temporada que se muestra: `Season.automatic` (según la fecha), `Season.off` o una fija.
+    var seasonMode: String { didSet { defaults.set(seasonMode, forKey: "seasonMode") } }
+    /// Fondo animado y momentos especiales de la temporada. Sin esto queda solo el gorro.
+    var seasonAnimations: Bool { didSet { defaults.set(seasonAnimations, forKey: "seasonAnimations") } }
+    /// Se actualiza al cambiar el día, para que la temporada cambie aunque la app siga abierta.
+    private(set) var today = Date()
+    var season: Season? { Season.active(mode: seasonMode, date: today) }
     /// Ajustes en uso, para que los estilos comunes (`Ink`) sepan qué esquema pintar.
     @ObservationIgnored static weak var current: AppSettings?
     var showAdvanced: Bool { didSet { defaults.set(showAdvanced, forKey: "showAdvanced"); onChange?() } }
@@ -76,6 +83,10 @@ final class AppSettings {
         previewDeviceUID = defaults.string(forKey: "previewDeviceUID") ?? ""
         excludedTagIDs = Set((defaults.array(forKey: "excludedTagIDs") as? [Int] ?? []).map { Int64($0) })
         modernScheme = defaults.string(forKey: "modernScheme") ?? "dark"
+        let mode = defaults.string(forKey: "seasonMode") ?? Season.automatic
+        // Una temporada guardada que ya no existe vuelve a automática.
+        seasonMode = mode == Season.off || Season(rawValue: mode) != nil ? mode : Season.automatic
+        seasonAnimations = defaults.object(forKey: "seasonAnimations") as? Bool ?? true
         showAdvanced = defaults.bool(forKey: "showAdvanced")
         autoUpdateCovers = defaults.bool(forKey: "autoUpdateCovers")
         matchTempo = defaults.object(forKey: "matchTempo") as? Bool ?? true
@@ -90,6 +101,9 @@ final class AppSettings {
         let ahead = defaults.object(forKey: "continuousAhead") as? Int ?? ContinuousMix.defaultAhead
         continuousAhead = min(ContinuousMix.aheadRange.upperBound, max(ContinuousMix.aheadRange.lowerBound, ahead))
         AppSettings.current = self
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.today = Date()
+        }
     }
 
     var theme: ColorScheme11 { modernIsDark ? .modernDark : .modernLight }
