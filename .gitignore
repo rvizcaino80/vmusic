@@ -7,3 +7,9 @@ xcuserdata/
 dist/
 build-test/
 listas/
+
+# Entorno y salida del empaquetado del alineador de letras
+scripts/lyrics-aligner/.venv/
+scripts/lyrics-aligner/build/
+scripts/lyrics-aligner/dist/
+scripts/lyrics-aligner/*.spec

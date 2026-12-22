@@ -51,6 +51,15 @@ final class AppSettings {
     /// Mini reproductor que se despliega al pasar el ratón por el notch.
     var showNotch: Bool { didSet { defaults.set(showNotch, forKey: "showNotch") } }
 
+    /// Buscar la letra de las canciones que se cargan en los decks.
+    var lyricsEnabled: Bool { didSet { defaults.set(lyricsEnabled, forKey: "lyricsEnabled") } }
+    /// Corregir los tiempos de la letra transcribiendo el audio (usa un modelo que se descarga la primera vez).
+    var lyricsAutoCorrect: Bool { didSet { defaults.set(lyricsAutoCorrect, forKey: "lyricsAutoCorrect") } }
+    /// Mostrar en cada deck la línea de la letra que suena.
+    var lyricsInDeck: Bool { didSet { defaults.set(lyricsInDeck, forKey: "lyricsInDeck") } }
+    /// Guardar un `.lrc` junto a cada archivo de audio.
+    var lyricsExportLRC: Bool { didSet { defaults.set(lyricsExportLRC, forKey: "lyricsExportLRC") } }
+
     /// Se llama tras cada cambio, para aplicarlo al momento.
     @ObservationIgnored var onChange: (() -> Void)?
 
@@ -74,6 +83,10 @@ final class AppSettings {
         outputLimiter = defaults.object(forKey: "outputLimiter") as? Bool ?? true
         showMixAdjustment = defaults.object(forKey: "showMixAdjustment") as? Bool ?? true
         showNotch = defaults.object(forKey: "showNotch") as? Bool ?? true
+        lyricsEnabled = defaults.object(forKey: "lyricsEnabled") as? Bool ?? true
+        lyricsAutoCorrect = defaults.object(forKey: "lyricsAutoCorrect") as? Bool ?? true
+        lyricsInDeck = defaults.object(forKey: "lyricsInDeck") as? Bool ?? true
+        lyricsExportLRC = defaults.bool(forKey: "lyricsExportLRC")
         let ahead = defaults.object(forKey: "continuousAhead") as? Int ?? ContinuousMix.defaultAhead
         continuousAhead = min(ContinuousMix.aheadRange.upperBound, max(ContinuousMix.aheadRange.lowerBound, ahead))
         AppSettings.current = self

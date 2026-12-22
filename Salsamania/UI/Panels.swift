@@ -339,6 +339,28 @@ struct SettingsPanel: View {
                             .disabled(model.analyzer.analyzedCount >= model.library.songs.count - model.library.missingFiles.count)
                     }
                 }
+                Section("Letras") {
+                    Toggle("Buscar la letra de las canciones", isOn: $settings.lyricsEnabled)
+                        .helpTip("Al cargar una canción en un deck se busca su letra en LRCLIB y se guarda. Se ve en el panel Letra (⌘7)")
+                    if settings.lyricsEnabled {
+                        Toggle("Corregir los tiempos con el audio", isOn: $settings.lyricsAutoCorrect)
+                            .helpTip("Las letras descargadas suelen venir de otra versión de la canción. Con esto se transcribe el audio en este Mac y se ajustan los tiempos de cada línea. La primera vez descarga un modelo de 632 MB; cada canción tarda unos segundos y se hace una sola vez")
+                        Toggle("Mostrar la letra en los decks", isOn: $settings.lyricsInDeck)
+                            .helpTip("Bajo la onda de cada deck aparece la línea que suena, y se va coloreando a medida que se canta")
+                        Toggle("Guardar un archivo .lrc junto a cada canción", isOn: $settings.lyricsExportLRC)
+                        if model.lyrics.batchRemaining > 0 {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text("Preparando letras… quedan \(model.lyrics.batchRemaining)").foregroundStyle(.secondary).monospacedDigit()
+                                Spacer()
+                                Button("Detener") { model.lyrics.stopBatch() }
+                            }
+                        } else {
+                            Button("Preparar las letras de toda la biblioteca") { model.lyrics.prepareLibrary() }
+                                .helpTip("Avanza solo con el Mac enchufado y mientras no suena música")
+                        }
+                    }
+                }
                 Section("Actualizaciones") {
                     LabeledContent("Versión instalada") { Text(updater.version).foregroundStyle(.secondary) }
                     if Updater.isConfigured {

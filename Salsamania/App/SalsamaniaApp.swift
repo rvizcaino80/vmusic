@@ -53,6 +53,9 @@ struct SalsamaniaApp: App {
                 // ↑ y ↓ tampoco son atajos de menú: en tablas y listas deben mover la selección (ver KeyboardMonitor).
                 Button("Subir volumen (↑)") { model?.audio.stepVolume(by: 0.05) }
                 Button("Bajar volumen (↓)") { model?.audio.stepVolume(by: -0.05) }
+                Divider()
+                Button("Adelantar la letra 0,5 s") { model?.nudgeLyrics(by: -LyricsStore.offsetStep) }.keyboardShortcut("[", modifiers: .command)
+                Button("Atrasar la letra 0,5 s") { model?.nudgeLyrics(by: LyricsStore.offsetStep) }.keyboardShortcut("]", modifiers: .command)
             }
             CommandMenu("Ir") {
                 Button("Biblioteca") { model?.requestPanel(.library) }.keyboardShortcut("1", modifiers: .command)
@@ -61,6 +64,7 @@ struct SalsamaniaApp: App {
                 Button("Historial") { model?.requestPanel(.history) }.keyboardShortcut("4", modifiers: .command)
                 Button("Playlists") { model?.requestPanel(.playlists) }.keyboardShortcut("5", modifiers: .command)
                 Button("Automatizaciones") { model?.requestPanel(.automations) }.keyboardShortcut("6", modifiers: .command)
+                Button("Letra") { model?.requestPanel(.lyrics) }.keyboardShortcut("7", modifiers: .command)
                 Divider()
                 Button("Ajustes") { model?.requestPanel(.settings) }.keyboardShortcut(",", modifiers: .command)
             }

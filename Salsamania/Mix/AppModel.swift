@@ -3,7 +3,7 @@ import QuartzCore
 import MediaPlayer
 
 enum Panel: Hashable {
-    case library, download, addMP3, history, playlists, artists, tags, settings, problems, effects, automations
+    case library, download, addMP3, history, playlists, artists, tags, settings, problems, effects, automations, lyrics
     case edit(Int64)
     case wave(Int64)
     /// Edición de varias canciones a la vez.
@@ -86,6 +86,8 @@ final class AppModel {
     let mixer: Mixer
     let downloads: DownloadManager
     let analyzer = Analyzer()
+    /// Letras sincronizadas con el audio de cada canción.
+    let lyrics = LyricsStore()
     /// Página de control desde el teléfono, servida en la red local.
     let remote = RemoteControl()
 
@@ -246,6 +248,7 @@ final class AppModel {
         downloads = DownloadManager()
         downloads.model = self
         analyzer.model = self
+        lyrics.model = self
         appleMusic.model = self
         remote.model = self
         mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
@@ -286,10 +289,12 @@ final class AppModel {
             self?.updateNowPlaying()
             self?.scheduleRefill()
             self?.schedulePendingDeletions()
+            self?.lyrics.refresh()
         }
         mixer.onQueueChanged = { [weak self] in
             self?.scheduleRefill()
             self?.schedulePendingDeletions()
+            self?.lyrics.refresh()
         }
         library.onReload = { [weak self] in
             guard let self else { return }
@@ -316,6 +321,7 @@ final class AppModel {
             self?.schedulePendingDeletions()
             self?.resolveMissingCover(for: deck)
             if let song = deck.song, !AppModel.isTestRun { self?.analyzer.analyze(song) }
+            self?.lyrics.refresh()
         }
 
         // La app no deja dormir el equipo ni la pantalla mientras está abierta.
@@ -355,7 +361,7 @@ final class AppModel {
             let first = library.songs.first?.id ?? 0
             let map: [String: Panel?] = ["none": nil, "library": .library, "download": .download, "addMP3": .addMP3, "history": .history,
                                          "playlists": .playlists, "artists": .artists, "tags": .tags,
-                                         "settings": .settings, "problems": .problems, "effects": .effects, "automations": .automations,
+                                         "settings": .settings, "problems": .problems, "effects": .effects, "automations": .automations, "lyrics": .lyrics,
                                          "batch": .batch(Array(library.songs.prefix(6).map(\.id))), "edit": .edit(first), "wave": .wave(first)]
             if let value = map[name] { panel = value }
         }
@@ -501,6 +507,12 @@ final class AppModel {
     var theme: ColorScheme11 { settings.theme }
 
     // MARK: - Avisos
+
+    /// ⌘[ y ⌘]: mueve la letra de la canción activa respecto al audio.
+    func nudgeLyrics(by delta: Double) {
+        guard let song = mixer.activeDeck?.song else { return }
+        lyrics.nudge(song, by: delta)
+    }
 
     func showToast(_ text: String, error: Bool = false) {
         toast = text

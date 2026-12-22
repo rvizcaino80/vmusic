@@ -226,6 +226,9 @@ final class AudioCore {
 
     var decks: [Deck] { [deckA, deckB] }
 
+    /// Retraso entre lo que los decks entregan y lo que se oye (para sincronizar la letra).
+    var outputLatency: Double { main.engine.outputNode.presentationLatency }
+
     func refreshDevices() { devices = AudioDevices.outputs() }
 
     func applyDevices() {

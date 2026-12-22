@@ -118,6 +118,7 @@ struct ModernDeckView: View {
                 if deck.song != nil { ModernDeckTime(deck: deck) }
             }
             DeckWave(deck: deck, color: color, height: 84)
+            if model.settings.lyricsEnabled && model.settings.lyricsInDeck { DeckLyricLine(deck: deck, color: color) }
             HStack(spacing: 10) {
                 if deck.song != nil {
                     if !deck.status.isSounding { previewButton }
