@@ -568,7 +568,7 @@ struct DownloadPanel: View {
     @State private var playlistID: String?
     /// El enlace pegado es una playlist o un álbum de Spotify.
     @State private var spotifyLink = false
-    /// Pestaña visible: "new" (descargar una canción) o "list" (ver las descargas).
+    /// Pestaña visible: "new" (descargar una canción), "list" (ver las descargas) o "follow" (playlist del teléfono).
     @State private var tab = "new"
     /// Marcas, velocidad y demás que llegaron con una canción compartida, y el vídeo al que pertenecen.
     @State private var sharedExtras: SongExtras?
@@ -601,11 +601,15 @@ struct DownloadPanel: View {
                     Button { tab = "list" } label: {
                         TabLabel(model.downloads.activeCount > 0 ? "Descargas \(model.downloads.activeCount)" : "Descargas", selected: tab == "list")
                     }
+                    GroupDivider()
+                    Button { tab = "follow" } label: { TabLabel("Desde el teléfono", selected: tab == "follow") }
                 }
                 Spacer()
             }
             if tab == "list" {
                 DownloadsListView()
+            } else if tab == "follow" {
+                FollowPlaylistView()
             } else {
             Form {
                 Section {
@@ -698,6 +702,10 @@ struct DownloadPanel: View {
         }
         .padding(20)
         .onAppear {
+            #if DEBUG
+            // -testDownloadTab new|list|follow: pestaña con la que se abre (capturas).
+            if let name = UserDefaults.standard.string(forKey: "testDownloadTab") { tab = name }
+            #endif
             // Tras encolar una tanda (playlist o lista importada) se abre directamente la lista de descargas.
             if model.downloads.revealList {
                 model.downloads.revealList = false

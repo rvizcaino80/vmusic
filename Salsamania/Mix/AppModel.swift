@@ -85,6 +85,8 @@ final class AppModel {
     let library: Library
     let mixer: Mixer
     let downloads: DownloadManager
+    /// Playlist de YouTube Music cuyas canciones nuevas se descargan solas.
+    let follower = PlaylistFollower()
     let analyzer = Analyzer()
     /// Letras sincronizadas con el audio de cada canción.
     let lyrics = LyricsStore()
@@ -248,6 +250,7 @@ final class AppModel {
         downloads = DownloadManager()
         downloads.model = self
         analyzer.model = self
+        follower.model = self
         lyrics.model = self
         appleMusic.model = self
         remote.model = self
@@ -340,6 +343,7 @@ final class AppModel {
         library.checkFiles()
         if !Self.isTestRun {
             remote.startIfEnabled()
+            follower.start()
             // El análisis de tempo y tonalidad arranca solo, un poco después de abrir.
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.analyzer.analyzeMissing() }
             let restored = mixer.restoreSaved { [library] in library.song($0) }
@@ -357,6 +361,8 @@ final class AppModel {
     private func runTestHooks() {
         let args = UserDefaults.standard
         if args.bool(forKey: "testMute") { audio.setMuted(true) }
+        // -testFollow YES: revisa la playlist seguida nada más abrir.
+        if args.bool(forKey: "testFollow") { follower.check() }
         if let name = args.string(forKey: "testPanel") {
             let first = library.songs.first?.id ?? 0
             let map: [String: Panel?] = ["none": nil, "library": .library, "download": .download, "addMP3": .addMP3, "history": .history,
