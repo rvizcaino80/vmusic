@@ -82,6 +82,9 @@ struct FollowPlaylistView: View {
             if let problem = follower.problem {
                 Text(problem).font(.gl(.callout)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
+            if follower.problem == nil, let summary = follower.summary {
+                Text(summary).font(.gl(.body).weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 if follower.checking {
                     ProgressView().controlSize(.small)
@@ -99,12 +102,49 @@ struct FollowPlaylistView: View {
                 }
             }
         }
+        if !follower.entries.isEmpty { songs(followed) }
         card {
             Text("Etiquetas para las canciones que lleguen").font(.gl(.headline))
             TagPicker(selection: Binding(get: { Set(followed.tagIDs) }, set: { if !$0.isEmpty { follower.setTags($0) } }), model: model)
         }
         secondary("Puedes quitar canciones de la playlist cuando quieras: las que ya se descargaron no se borran. El título y el artista vienen de YouTube; si alguno llega mal, edita la canción en la biblioteca.")
             .font(.gl(.callout))
+    }
+
+    /// Canciones de la playlist con su estado, las últimas agregadas primero.
+    private func songs(_ followed: FollowedPlaylist) -> some View {
+        let library = Dictionary(model.library.songs.map { ($0.ytid, $0) }, uniquingKeysWith: { first, _ in first })
+        let states = Dictionary(model.downloads.tasks.map { ($0.videoID, $0.state) }, uniquingKeysWith: { newest, _ in newest })
+        let shown = follower.entries.suffix(Self.maxRows).reversed()
+        return card {
+            Text(follower.entries.count > Self.maxRows ? "Últimas \(Self.maxRows) de \(follower.entries.count) canciones" : "Canciones de la playlist").font(.gl(.headline))
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(shown) { entry in
+                    let song = library[entry.id]
+                    let status = PlaylistFollower.status(inLibrary: song != nil, task: states[entry.id], handled: followed.handled.contains(entry.id))
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(song?.name ?? entry.title).lineLimit(1)
+                        Spacer(minLength: 8)
+                        label(status)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private static let maxRows = 30
+
+    @ViewBuilder private func label(_ status: PlaylistFollower.EntryStatus) -> some View {
+        switch status {
+        case .inLibrary: Text("En tu biblioteca").foregroundStyle(Ink.success).fixedSize()
+        case .waiting: Text("En espera").foregroundStyle(.secondary).fixedSize()
+        case .downloading: Text("Descargando…").foregroundStyle(.secondary).fixedSize()
+        case .failed(let message): Text("Falló").foregroundStyle(.red).fixedSize().helpTip(message)
+        case .skipped: Text("No se descarga").foregroundStyle(.secondary).fixedSize()
+                .helpTip("Ya estaba en la playlist al conectarla, la quitaste de las descargas o la borraste de la biblioteca.")
+        case .pending: Text("Pendiente").foregroundStyle(.secondary).fixedSize()
+        }
     }
 
     // MARK: - Piezas

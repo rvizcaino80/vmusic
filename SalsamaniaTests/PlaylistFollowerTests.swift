@@ -68,6 +68,23 @@ final class PlaylistFollowerTests: XCTestCase {
         XCTAssertNil(PlaylistFollower(file: file).followed)
     }
 
+    /// Una revisión siempre dice qué encontró.
+    func testSummary() {
+        XCTAssertTrue(PlaylistFollower.summarize(total: 0, new: 0, retried: 0).contains("vacía"))
+        XCTAssertEqual(PlaylistFollower.summarize(total: 1, new: 0, retried: 0), "No hay canciones nuevas en la playlist.")
+        XCTAssertEqual(PlaylistFollower.summarize(total: 3, new: 1, retried: 0), "1 canción nueva: se está descargando.")
+        XCTAssertEqual(PlaylistFollower.summarize(total: 5, new: 2, retried: 1), "2 canciones nuevas: se están descargando. Se reintenta 1 que había fallado.")
+    }
+
+    func testEntryStatus() {
+        XCTAssertEqual(PlaylistFollower.status(inLibrary: true, task: .done, handled: true), .inLibrary)
+        XCTAssertEqual(PlaylistFollower.status(inLibrary: false, task: .queued, handled: false), .waiting)
+        XCTAssertEqual(PlaylistFollower.status(inLibrary: false, task: .saving, handled: false), .downloading)
+        XCTAssertEqual(PlaylistFollower.status(inLibrary: false, task: .failed("x"), handled: false), .failed("x"))
+        XCTAssertEqual(PlaylistFollower.status(inLibrary: false, task: nil, handled: true), .skipped)
+        XCTAssertEqual(PlaylistFollower.status(inLibrary: false, task: nil, handled: false), .pending)
+    }
+
     func testErrorsAreExplained() {
         XCTAssertTrue(PlaylistFollower.explain("ERROR: YouTube said: The playlist does not exist.").contains("No listada"))
         XCTAssertEqual(PlaylistFollower.explain("otro"), "otro")
