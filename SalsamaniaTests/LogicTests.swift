@@ -639,26 +639,28 @@ final class PlaylistEditingTests: XCTestCase {
 }
 
 final class ShortcutTests: XCTestCase {
-    /// Las flechas reales llegan siempre con .function y .numericPad.
-    private func action(_ keyCode: UInt16, _ flags: NSEvent.ModifierFlags) -> OptionArrow? {
-        OptionArrow(keyCode: keyCode, flags: flags.union([.function, .numericPad]))
-    }
+    private let keys: [UInt16: PlaybackKey] = [6: .slower, 7: .faster, 8: .resetSpeed, 12: .mute, 13: .back, 14: .forward, 15: .restart]
 
-    func testOptionArrows() {
-        XCTAssertEqual(action(125, .option), .mute)
-        XCTAssertEqual(action(123, .option), .slower)
-        XCTAssertEqual(action(124, .option), .faster)
-        XCTAssertEqual(action(124, [.option, .shift]), .resetSpeed)
-        XCTAssertEqual(action(123, [.option, .shift]), .restart)
-    }
-
-    func testOtherArrowsKeepTheirMeaning() {
-        for key: UInt16 in 123...126 {
-            XCTAssertNil(action(key, []))
-            XCTAssertNil(action(key, .command))
-            XCTAssertNil(action(key, [.option, .command]))
+    func testPlaybackKeys() {
+        for (code, key) in keys {
+            XCTAssertEqual(PlaybackKey(keyCode: code, flags: []), key)
+            XCTAssertEqual(PlaybackKey(keyCode: code, flags: .capsLock), key)
         }
-        XCTAssertNil(action(126, .option))
-        XCTAssertNil(action(125, [.option, .shift]))
+    }
+
+    /// ⌘Q, ⌘W, ⌘C, ⌘X, ⌘Z… conservan su función.
+    func testModifiersAreIgnored() {
+        for code in keys.keys {
+            for flags: NSEvent.ModifierFlags in [.command, .option, .control, .shift] {
+                XCTAssertNil(PlaybackKey(keyCode: code, flags: flags))
+            }
+        }
+    }
+
+    /// No chocan con las teclas que ya tenían uso: V, B, A, I, O, espacio, Esc, flechas, Supr y los efectos.
+    func testNoConflictWithOtherKeys() {
+        let used: Set<UInt16> = Set([9, 11, 0, 34, 31, 49, 53, 123, 124, 125, 126, 51, 117]).union(KeyboardMonitor.effectIndex.keys)
+        XCTAssertTrue(used.isDisjoint(with: keys.keys))
+        for code in used { XCTAssertNil(PlaybackKey(keyCode: code, flags: [])) }
     }
 }
