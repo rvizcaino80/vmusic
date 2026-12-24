@@ -41,9 +41,9 @@ struct SalsamaniaApp: App {
             }
             CommandMenu("Reproducción") {
                 Button("Reproducir / Pausar") { model?.mixer.togglePlayPause() }.keyboardShortcut("p", modifiers: .command)
-                // ⌘→ y ⌘← no son atajos de menú: en un campo de texto deben mover el cursor (ver KeyboardMonitor).
+                // ⌘→ y ⌥⇧← no son atajos de menú: en un campo de texto deben mover el cursor. ⌘← también reinicia (ver KeyboardMonitor).
                 Button("Siguiente (⌘→)") { model?.mixer.next() }
-                Button("Reiniciar canción (⌘←)") { model?.mixer.restartCurrent() }
+                Button("Reiniciar canción (⌥⇧←)") { model?.mixer.restartCurrent() }
                 Divider()
                 // ⌥→, ⌥← y ⌥⇧→ solo actúan cuando no se está escribiendo; ⌘⇧Z, ⌘Z y ⌘⌥⇧Z hacen lo mismo (ver KeyboardMonitor).
                 Button("Más velocidad (⌥→)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
@@ -137,9 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Atajos de ⌥ con las flechas: ⌥↓ silencia, ⌥← y ⌥→ cambian la velocidad y ⌥⇧→ la restablece.
+/// Atajos de ⌥ con las flechas: ⌥↓ silencia, ⌥← y ⌥→ cambian la velocidad, ⌥⇧→ la restablece y ⌥⇧← reinicia la canción.
 enum OptionArrow {
-    case mute, slower, faster, resetSpeed
+    case mute, slower, faster, resetSpeed, restart
 
     init?(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
         guard flags.contains(.option), flags.isDisjoint(with: [.command, .control]) else { return nil }
@@ -148,6 +148,7 @@ enum OptionArrow {
         case (123, false): self = .slower
         case (124, false): self = .faster
         case (124, true): self = .resetSpeed
+        case (123, true): self = .restart
         default: return nil
         }
     }
@@ -297,16 +298,20 @@ final class KeyboardMonitor {
                 model.audio.stepVolume(by: event.keyCode == 126 ? 0.05 : -0.05)
                 return nil
             }
-            // ⌥ + flechas: silencio y velocidad (ver OptionArrow). La velocidad admite la tecla mantenida.
+            // ⌥ + flechas: silencio, velocidad y reinicio (ver OptionArrow). La velocidad admite la tecla mantenida.
             let optionArrow = OptionArrow(keyCode: event.keyCode, flags: flags)
             if optionArrow == .mute {
                 if !event.isARepeat { model.audio.isMuted.toggle() }
                 return nil
             }
+            if optionArrow == .restart {
+                if !event.isARepeat { model.mixer.restartCurrent() }
+                return nil
+            }
             guard let deck = model.mixer.activeDeck else { return event }
             if let optionArrow {
                 switch optionArrow {
-                case .mute: break
+                case .mute, .restart: break
                 case .slower: deck.changeSpeed(by: -1)
                 case .faster: deck.changeSpeed(by: 1)
                 case .resetSpeed: deck.resetSpeed()

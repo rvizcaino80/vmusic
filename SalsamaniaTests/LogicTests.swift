@@ -649,6 +649,7 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(action(123, .option), .slower)
         XCTAssertEqual(action(124, .option), .faster)
         XCTAssertEqual(action(124, [.option, .shift]), .resetSpeed)
+        XCTAssertEqual(action(123, [.option, .shift]), .restart)
     }
 
     func testOtherArrowsKeepTheirMeaning() {
@@ -658,7 +659,6 @@ final class ShortcutTests: XCTestCase {
             XCTAssertNil(action(key, [.option, .command]))
         }
         XCTAssertNil(action(126, .option))
-        XCTAssertNil(action(123, [.option, .shift]))
         XCTAssertNil(action(125, [.option, .shift]))
     }
 }
