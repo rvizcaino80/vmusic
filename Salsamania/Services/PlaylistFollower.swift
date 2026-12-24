@@ -20,6 +20,10 @@ final class PlaylistFollower {
     private(set) var lastCheck: Date?
     /// Por qué falló la última revisión (nil si fue bien).
     private(set) var problem: String?
+    /// Qué encontró la última revisión, para que nunca parezca que no pasó nada.
+    private(set) var summary: String?
+    /// Canciones de la playlist en la última revisión, en su orden.
+    private(set) var entries: [DownloadManager.PlaylistEntry] = []
 
     @ObservationIgnored weak var model: AppModel?
     @ObservationIgnored private let file: URL
@@ -74,8 +78,7 @@ final class PlaylistFollower {
     /// Empieza a seguir la playlist. Con `includeCurrent` a false, lo que ya contiene no se descarga.
     @MainActor func follow(_ preview: Preview, tagIDs: Set<Int64>, includeCurrent: Bool) {
         attempts = [:]
-        problem = nil
-        lastCheck = nil
+        clearStatus()
         followed = FollowedPlaylist(listID: preview.listID, title: preview.title, tagIDs: tagIDs.sorted(), handled: includeCurrent ? [] : Set(preview.ids))
         save()
         check()
@@ -85,9 +88,15 @@ final class PlaylistFollower {
     func stop() {
         followed = nil
         attempts = [:]
+        clearStatus()
+        save()
+    }
+
+    private func clearStatus() {
         problem = nil
         lastCheck = nil
-        save()
+        summary = nil
+        entries = []
     }
 
     func setTags(_ tagIDs: Set<Int64>) {
@@ -153,6 +162,7 @@ final class PlaylistFollower {
         problem = nil
         lastCheck = Date()
         current.title = result.title
+        entries = result.entries
 
         // La lista de descargas guarda primero lo más reciente: vale el último estado de cada vídeo.
         let tasks = Dictionary(model.downloads.tasks.map { ($0.videoID, $0) }, uniquingKeysWith: { newest, _ in newest })
@@ -171,6 +181,7 @@ final class PlaylistFollower {
         }
         let valid = Set(model.library.assignableTags.map(\.id))
         let fresh = Set(plan.start)
+        summary = Self.summarize(total: result.entries.count, new: fresh.count, retried: plan.retry.count)
         for entry in result.entries where fresh.contains(entry.id) {
             attempts[entry.id] = 1
             let info = Self.describe(title: entry.title, uploader: entry.uploader) { ArtistMatcher.match($0, in: model.library.artists) != nil }
@@ -221,6 +232,31 @@ final class PlaylistFollower {
             }
         }
         return plan
+    }
+
+    static func summarize(total: Int, new: Int, retried: Int) -> String {
+        if total == 0 { return "La playlist está vacía. Guarda una canción en ella desde el teléfono." }
+        var parts: [String] = []
+        if new > 0 { parts.append(new == 1 ? "1 canción nueva: se está descargando." : "\(new) canciones nuevas: se están descargando.") }
+        if retried > 0 { parts.append(retried == 1 ? "Se reintenta 1 que había fallado." : "Se reintentan \(retried) que habían fallado.") }
+        return parts.isEmpty ? "No hay canciones nuevas en la playlist." : parts.joined(separator: " ")
+    }
+
+    enum EntryStatus: Equatable {
+        case inLibrary, waiting, downloading, failed(String), skipped, pending
+    }
+
+    /// Estado que se muestra de una canción de la playlist.
+    static func status(inLibrary: Bool, task: DownloadTask.State?, handled: Bool) -> EntryStatus {
+        if inLibrary { return .inLibrary }
+        switch task {
+        case .queued: return .waiting
+        case .downloading, .saving: return .downloading
+        case .failed(let message): return .failed(message)
+        // Descargada y borrada después, quitada de las descargas, o ya estaba al conectar la playlist.
+        case .done: return .skipped
+        case nil: return handled ? .skipped : .pending
+        }
     }
 
     /// Título y artistas de un vídeo. Las canciones de YouTube Music traen el artista en el canal; en un vídeo
