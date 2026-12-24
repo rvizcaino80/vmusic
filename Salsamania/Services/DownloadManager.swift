@@ -240,9 +240,12 @@ final class DownloadManager {
         }
     }
 
+    /// Solo IPv4: en redes con IPv6 anunciado pero sin salida, yt-dlp se quedaba esperando sin dar error.
+    private static let networkArgs = ["--force-ipv4"]
+
     /// Baja con yt-dlp el audio original de un vídeo a la carpeta de trabajo y devuelve el archivo.
     private static func fetchSource(videoID: String, into work: URL, ytdlp: URL, ffmpeg: URL) async throws -> URL {
-        var args = ["--no-playlist"]
+        var args = ["--no-playlist"] + networkArgs
         if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
         // Caché propia y vacía en cada descarga: con una compartida y `--rm-cache-dir`, dos descargas
         // simultáneas intentaban borrarla a la vez y una de ellas fallaba.
@@ -344,13 +347,14 @@ final class DownloadManager {
     }
 
     /// Lee las canciones de una playlist sin descargar nada.
-    func fetchPlaylist(listID: String) async throws -> (title: String, entries: [PlaylistEntry]) {
+    /// Con `allowEmpty`, una playlist recién creada y sin canciones no es un error.
+    func fetchPlaylist(listID: String, allowEmpty: Bool = false) async throws -> (title: String, entries: [PlaylistEntry]) {
         let ytdlp = try Tools.require("yt-dlp")
-        var args = ["--flat-playlist", "--dump-single-json", "--no-warnings"]
+        var args = ["--flat-playlist", "--dump-single-json", "--no-warnings"] + Self.networkArgs
         if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
         args.append("https://www.youtube.com/playlist?list=\(listID)")
         let result = try await Tools.run(ytdlp, args, timeout: 120)
-        guard let parsed = Self.parsePlaylist(json: Data(result.stdout.utf8)), !parsed.entries.isEmpty else {
+        guard let parsed = Self.parsePlaylist(json: Data(result.stdout.utf8)), allowEmpty || !parsed.entries.isEmpty else {
             let detail = String(result.stderr.trimmed.suffix(300))
             throw ToolError(message: detail.isEmpty ? "No se pudo leer la playlist" : detail)
         }
