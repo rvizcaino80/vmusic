@@ -259,6 +259,18 @@ final class Deck {
         player.scheduleSegment(file, startingFrame: frame, frameCount: AVAudioFrameCount(count), at: nil)
     }
 
+    /// Arranca el reproductor anclado a su propio reloj. Con la velocidad cambiada, el reproductor va por
+    /// detrás del efecto de tempo y su reloj corre a otro ritmo que el del motor: `play()` a secas lo ancla
+    /// al del motor, y tras un salto la posición quedaba desfasada (más cuanto más tiempo llevara abierto)
+    /// o, a velocidad lenta, el audio tardaba en volver.
+    private func startPlayer() {
+        if let now = player.lastRenderTime, now.isSampleTimeValid {
+            player.play(at: AVAudioTime(sampleTime: now.sampleTime, atRate: now.sampleRate))
+        } else {
+            player.play()
+        }
+    }
+
     /// Arranca el motor si hace falta. Sin motor no se puede llamar a `player.play()`.
     private func ensureEngine() -> Bool {
         if engine.isRunning { return true }
@@ -275,7 +287,7 @@ final class Deck {
     func play() {
         guard status.isLoadedIdle, let song, ensureEngine() else { return }
         schedule(from: heldFrame)
-        player.play()
+        startPlayer()
         status = .playing
         AudioLog.write("Deck \(name): reproduce \(diagnostics())")
         if !countedPlay {
@@ -299,7 +311,7 @@ final class Deck {
         let target = frame(for: min(max(0, seconds), max(0, duration - 0.05)))
         if status == .playing, ensureEngine() {
             schedule(from: target)
-            player.play()
+            startPlayer()
         } else {
             heldFrame = target
         }
@@ -354,7 +366,7 @@ final class Deck {
             return
         }
         schedule(from: frame(for: position))
-        player.play()
+        startPlayer()
         speedChecked = false
         AudioLog.write("Deck \(name): retoma tras reinicio del motor \(diagnostics())")
     }

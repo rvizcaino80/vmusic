@@ -24,6 +24,13 @@ enum Ink {
     /// Texto sobre el color de un deck.
     static var onDeck: Color { windowDark ? .black : .white }
 
+    /// Color de un deck aclarado hacia el del texto, para letras que deben leerse bien sobre la tarjeta.
+    static func vivid(_ color: Color, by amount: Double = 0.85) -> Color {
+        guard let base = NSColor(color).usingColorSpace(.sRGB),
+              let mixed = base.blended(withFraction: amount, of: NSColor(fg).usingColorSpace(.sRGB) ?? .white) else { return color }
+        return Color(nsColor: mixed)
+    }
+
     // MARK: Paneles
 
     /// Gris de los paneles, escrito como en el tema claro (0 = negro, 1 = blanco).

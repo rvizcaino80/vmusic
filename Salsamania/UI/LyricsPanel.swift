@@ -290,9 +290,9 @@ struct DeckLyricLine: View {
 
         var body: some View {
             let label = Text(text).font(.gl(size: 20, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-            label.foregroundStyle(Ink.fg.opacity(0.38))
+            label.foregroundStyle(Ink.fg.opacity(0.5))
                 .overlay(alignment: .leading) {
-                    label.foregroundStyle(color)
+                    label.foregroundStyle(Ink.vivid(color))
                         .mask(alignment: .leading) { Rectangle().scaleEffect(x: progress, anchor: .leading) }
                 }
         }
