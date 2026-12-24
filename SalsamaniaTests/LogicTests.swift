@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Salsamania
 
@@ -634,5 +635,30 @@ final class PlaylistEditingTests: XCTestCase {
         XCTAssertEqual(WaveViewport.tickLabel(61.25, step: 0.05), "1:01.25")
         XCTAssertEqual(WaveViewport.tickStep(scale: 5), 30)
         XCTAssertEqual(detail.peaks(perSecond: 5), [0.5, 0.9])
+    }
+}
+
+final class ShortcutTests: XCTestCase {
+    /// Las flechas reales llegan siempre con .function y .numericPad.
+    private func action(_ keyCode: UInt16, _ flags: NSEvent.ModifierFlags) -> OptionArrow? {
+        OptionArrow(keyCode: keyCode, flags: flags.union([.function, .numericPad]))
+    }
+
+    func testOptionArrows() {
+        XCTAssertEqual(action(125, .option), .mute)
+        XCTAssertEqual(action(123, .option), .slower)
+        XCTAssertEqual(action(124, .option), .faster)
+        XCTAssertEqual(action(124, [.option, .shift]), .resetSpeed)
+    }
+
+    func testOtherArrowsKeepTheirMeaning() {
+        for key: UInt16 in 123...126 {
+            XCTAssertNil(action(key, []))
+            XCTAssertNil(action(key, .command))
+            XCTAssertNil(action(key, [.option, .command]))
+        }
+        XCTAssertNil(action(126, .option))
+        XCTAssertNil(action(123, [.option, .shift]))
+        XCTAssertNil(action(125, [.option, .shift]))
     }
 }

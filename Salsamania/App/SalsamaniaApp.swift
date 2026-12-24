@@ -45,14 +45,15 @@ struct SalsamaniaApp: App {
                 Button("Siguiente (⌘→)") { model?.mixer.next() }
                 Button("Reiniciar canción (⌘←)") { model?.mixer.restartCurrent() }
                 Divider()
-                // ⌘Z, ⌘⇧Z y ⌘⌥⇧Z también funcionan cuando no se está escribiendo (ver KeyboardMonitor).
-                Button("Más velocidad (⌘⇧Z)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
-                Button("Menos velocidad (⌘Z)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
-                Button("Restablecer velocidad (⌘⌥⇧Z)") { model?.mixer.activeDeck?.resetSpeed() }
+                // ⌥→, ⌥← y ⌥⇧→ solo actúan cuando no se está escribiendo; ⌘⇧Z, ⌘Z y ⌘⌥⇧Z hacen lo mismo (ver KeyboardMonitor).
+                Button("Más velocidad (⌥→)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
+                Button("Menos velocidad (⌥←)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
+                Button("Restablecer velocidad (⌥⇧→)") { model?.mixer.activeDeck?.resetSpeed() }
                 Divider()
                 // ↑ y ↓ tampoco son atajos de menú: en tablas y listas deben mover la selección (ver KeyboardMonitor).
                 Button("Subir volumen (↑)") { model?.audio.stepVolume(by: 0.05) }
                 Button("Bajar volumen (↓)") { model?.audio.stepVolume(by: -0.05) }
+                Button("Silenciar / Quitar el silencio (⌥↓)") { model?.audio.isMuted.toggle() }
                 Divider()
                 Button("Adelantar la letra 0,5 s") { model?.nudgeLyrics(by: -LyricsStore.offsetStep) }.keyboardShortcut("[", modifiers: .command)
                 Button("Atrasar la letra 0,5 s") { model?.nudgeLyrics(by: LyricsStore.offsetStep) }.keyboardShortcut("]", modifiers: .command)
@@ -133,6 +134,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.db.backup()
+    }
+}
+
+/// Atajos de ⌥ con las flechas: ⌥↓ silencia, ⌥← y ⌥→ cambian la velocidad y ⌥⇧→ la restablece.
+enum OptionArrow {
+    case mute, slower, faster, resetSpeed
+
+    init?(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
+        guard flags.contains(.option), flags.isDisjoint(with: [.command, .control]) else { return nil }
+        switch (keyCode, flags.contains(.shift)) {
+        case (125, false): self = .mute
+        case (123, false): self = .slower
+        case (124, false): self = .faster
+        case (124, true): self = .resetSpeed
+        default: return nil
+        }
     }
 }
 
@@ -280,7 +297,22 @@ final class KeyboardMonitor {
                 model.audio.stepVolume(by: event.keyCode == 126 ? 0.05 : -0.05)
                 return nil
             }
+            // ⌥ + flechas: silencio y velocidad (ver OptionArrow). La velocidad admite la tecla mantenida.
+            let optionArrow = OptionArrow(keyCode: event.keyCode, flags: flags)
+            if optionArrow == .mute {
+                if !event.isARepeat { model.audio.isMuted.toggle() }
+                return nil
+            }
             guard let deck = model.mixer.activeDeck else { return event }
+            if let optionArrow {
+                switch optionArrow {
+                case .mute: break
+                case .slower: deck.changeSpeed(by: -1)
+                case .faster: deck.changeSpeed(by: 1)
+                case .resetSpeed: deck.resetSpeed()
+                }
+                return nil
+            }
             // ⌘Z / ⌘⇧Z: velocidad −1 / +1. ⌘⌥⇧Z: restablecer.
             if event.keyCode == 6, flags.contains(.command), !flags.contains(.control) {
                 if flags.contains(.option) && flags.contains(.shift) {
