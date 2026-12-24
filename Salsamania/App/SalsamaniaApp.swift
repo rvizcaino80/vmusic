@@ -41,19 +41,21 @@ struct SalsamaniaApp: App {
             }
             CommandMenu("Reproducción") {
                 Button("Reproducir / Pausar") { model?.mixer.togglePlayPause() }.keyboardShortcut("p", modifiers: .command)
-                // ⌘→ y ⌥⇧← no son atajos de menú: en un campo de texto deben mover el cursor. ⌘← también reinicia (ver KeyboardMonitor).
+                // ⌘→ y las teclas sueltas no son atajos de menú: en un campo de texto deben escribir o mover el cursor (ver KeyboardMonitor).
                 Button("Siguiente (⌘→)") { model?.mixer.next() }
-                Button("Reiniciar canción (⌥⇧←)") { model?.mixer.restartCurrent() }
+                Button("Reiniciar canción (R)") { model?.mixer.restartCurrent() }
+                Button("Retroceder 5 s (W)") { model?.mixer.activeDeck?.seekBy(-5) }
+                Button("Adelantar 5 s (E)") { model?.mixer.activeDeck?.seekBy(5) }
                 Divider()
-                // ⌥→, ⌥← y ⌥⇧→ solo actúan cuando no se está escribiendo; ⌘⇧Z, ⌘Z y ⌘⌥⇧Z hacen lo mismo (ver KeyboardMonitor).
-                Button("Más velocidad (⌥→)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
-                Button("Menos velocidad (⌥←)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
-                Button("Restablecer velocidad (⌥⇧→)") { model?.mixer.activeDeck?.resetSpeed() }
+                // ⌘⇧Z, ⌘Z y ⌘⌥⇧Z hacen lo mismo que X, Z y C (ver KeyboardMonitor).
+                Button("Más velocidad (X)") { model?.mixer.activeDeck?.changeSpeed(by: 1) }
+                Button("Menos velocidad (Z)") { model?.mixer.activeDeck?.changeSpeed(by: -1) }
+                Button("Restablecer velocidad (C)") { model?.mixer.activeDeck?.resetSpeed() }
                 Divider()
                 // ↑ y ↓ tampoco son atajos de menú: en tablas y listas deben mover la selección (ver KeyboardMonitor).
                 Button("Subir volumen (↑)") { model?.audio.stepVolume(by: 0.05) }
                 Button("Bajar volumen (↓)") { model?.audio.stepVolume(by: -0.05) }
-                Button("Silenciar / Quitar el silencio (⌥↓)") { model?.audio.isMuted.toggle() }
+                Button("Silenciar / Quitar el silencio (Q)") { model?.audio.isMuted.toggle() }
                 Divider()
                 Button("Adelantar la letra 0,5 s") { model?.nudgeLyrics(by: -LyricsStore.offsetStep) }.keyboardShortcut("[", modifiers: .command)
                 Button("Atrasar la letra 0,5 s") { model?.nudgeLyrics(by: LyricsStore.offsetStep) }.keyboardShortcut("]", modifiers: .command)
@@ -137,21 +139,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Atajos de ⌥ con las flechas: ⌥↓ silencia, ⌥← y ⌥→ cambian la velocidad, ⌥⇧→ la restablece y ⌥⇧← reinicia la canción.
-enum OptionArrow {
-    case mute, slower, faster, resetSpeed, restart
+/// Teclas sueltas de reproducción: Z, X y C velocidad; Q silencio; W, E y R posición.
+enum PlaybackKey {
+    case slower, faster, resetSpeed, mute, back, forward, restart
 
     init?(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
-        guard flags.contains(.option), flags.isDisjoint(with: [.command, .control]) else { return nil }
-        switch (keyCode, flags.contains(.shift)) {
-        case (125, false): self = .mute
-        case (123, false): self = .slower
-        case (124, false): self = .faster
-        case (124, true): self = .resetSpeed
-        case (123, true): self = .restart
+        guard flags.isDisjoint(with: [.command, .control, .option, .shift]) else { return nil }
+        switch keyCode {
+        case 6: self = .slower // Z
+        case 7: self = .faster // X
+        case 8: self = .resetSpeed // C
+        case 12: self = .mute // Q
+        case 13: self = .back // W
+        case 14: self = .forward // E
+        case 15: self = .restart // R
         default: return nil
         }
     }
+
+    /// Solo la velocidad admite la tecla mantenida.
+    var repeats: Bool { self == .slower || self == .faster }
 }
 
 /// Atajos que no pasan por el menú: flechas, Esc y estado de la tecla Opción.
@@ -298,26 +305,22 @@ final class KeyboardMonitor {
                 model.audio.stepVolume(by: event.keyCode == 126 ? 0.05 : -0.05)
                 return nil
             }
-            // ⌥ + flechas: silencio, velocidad y reinicio (ver OptionArrow). La velocidad admite la tecla mantenida.
-            let optionArrow = OptionArrow(keyCode: event.keyCode, flags: flags)
-            if optionArrow == .mute {
-                if !event.isARepeat { model.audio.isMuted.toggle() }
-                return nil
-            }
-            if optionArrow == .restart {
-                if !event.isARepeat { model.mixer.restartCurrent() }
-                return nil
-            }
-            guard let deck = model.mixer.activeDeck else { return event }
-            if let optionArrow {
-                switch optionArrow {
-                case .mute, .restart: break
-                case .slower: deck.changeSpeed(by: -1)
-                case .faster: deck.changeSpeed(by: 1)
-                case .resetSpeed: deck.resetSpeed()
+            // Z, X, C, Q, W, E, R: velocidad, silencio y posición (ver PlaybackKey).
+            if let key = PlaybackKey(keyCode: event.keyCode, flags: flags) {
+                guard key.repeats || !event.isARepeat else { return nil }
+                let deck = model.mixer.activeDeck
+                switch key {
+                case .slower: deck?.changeSpeed(by: -1)
+                case .faster: deck?.changeSpeed(by: 1)
+                case .resetSpeed: deck?.resetSpeed()
+                case .mute: model.audio.isMuted.toggle()
+                case .back: deck?.seekBy(-5)
+                case .forward: deck?.seekBy(5)
+                case .restart: model.mixer.restartCurrent()
                 }
                 return nil
             }
+            guard let deck = model.mixer.activeDeck else { return event }
             // ⌘Z / ⌘⇧Z: velocidad −1 / +1. ⌘⌥⇧Z: restablecer.
             if event.keyCode == 6, flags.contains(.command), !flags.contains(.control) {
                 if flags.contains(.option) && flags.contains(.shift) {
