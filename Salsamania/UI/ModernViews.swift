@@ -335,13 +335,13 @@ private struct ArmingBorder: View {
     let mixer: Mixer
     let color: Color
     /// Segundos de anticipo.
-    static let window: Double = 4
+    static let window = Deck.fadeNotice
     /// Vueltas que da el trozo.
     static let turns: Double = 3
 
     /// Cuánto borde se ve (0…1), dónde empieza (vueltas) y su opacidad; nil si no toca.
     private var spin: (fill: Double, phase: Double, opacity: Double)? {
-        if deck.status.isLoadedIdle, !mixer.autopause, let seconds = other.secondsUntilFade, seconds <= Self.window {
+        if deck.status.isLoadedIdle, !mixer.autopause, other.isNearFade, let seconds = other.secondsUntilFade, seconds <= Self.window {
             // Empieza corto y lento, acaba entero y rápido.
             let p = 1 - seconds / Self.window
             return (p, Self.turns * p * p, 1)
@@ -395,27 +395,26 @@ private struct DeckFadeOpacity<Content: View>: View {
     }
 }
 
-/// Tiempo restante en grande y duración debajo. Vista aparte: cambia con cada avance de la reproducción.
+/// Tiempo restante en grande y duración debajo. Vista aparte: cambia cada segundo.
 private struct ModernDeckTime: View {
     let deck: Deck
 
     var body: some View {
-        // El texto solo cambia una vez por segundo, así que la animación no corre en cada avance.
-        let remaining = "-" + Song.format(seconds: max(0, deck.endMark - deck.position))
+        // Los números cambian sin animación: `.numericText` los desenfoca y redibuja en cada fotograma, y era
+        // lo que más procesador gastaba de toda la ventana mientras sonaba música.
+        let remaining = "-" + Song.format(seconds: Double(deck.shownRemaining))
         let fading = deck.status == .fading
         VStack(alignment: .trailing, spacing: 0) {
             Text(remaining)
                 .font(.gl(size: 26, weight: .semibold).monospacedDigit())
                 .foregroundStyle(fading ? Color.red : Ink.fg)
-                .contentTransition(.numericText(countsDown: true))
-                .animation(.snappy(duration: 0.3), value: remaining)
                 .animation(.easeInOut(duration: 0.3), value: fading)
             Text(Song.format(seconds: deck.endMark))
                 .font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(0.5))
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Faltan \(Song.format(seconds: max(0, deck.endMark - deck.position)))")
+        .accessibilityLabel("Faltan \(Song.format(seconds: Double(deck.shownRemaining)))")
     }
 }
 

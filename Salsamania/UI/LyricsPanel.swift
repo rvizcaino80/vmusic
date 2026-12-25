@@ -239,26 +239,35 @@ private struct LyricRow: View {
 
 /// Línea de la letra que suena en un deck. Al cambiar de línea, la nueva entra desde abajo y la anterior
 /// sale por arriba; mientras suena, se va coloreando de izquierda a derecha con el color del deck.
+/// SwiftUI solo interviene al cambiar de línea: el coloreado lo mueve una capa que sigue al deck.
 struct DeckLyricLine: View {
     let deck: Deck
     let color: Color
     @Environment(AppModel.self) private var model
+    @State private var tracker = LineTracker()
 
     /// Tras este silencio después de una línea se muestra la pausa instrumental.
-    private static let gap = 4.0
+    static let gap = 4.0
+
+    private struct Source: Equatable {
+        var lines: [LyricLine]
+        var offset: Double
+    }
 
     var body: some View {
         let state = deck.song.flatMap { model.lyrics.states[$0.id] }
-        let lines = state?.lyrics?.lines ?? []
-        let time = deck.position - (state?.offset ?? 0) + LyricsStore.lead
-        let index = LyricsStore.activeLine(in: lines, at: time)
-        let shown = index.map { visible(lines, $0, time) } ?? nil
+        let source = Source(lines: state?.lyrics?.lines ?? [], offset: state?.offset ?? 0)
+        let lines = source.lines
+        // Al cambiar de canción, el índice puede ser todavía el de la letra anterior.
+        let shown = tracker.index.flatMap { lines.indices.contains($0) ? $0 : nil }
         ZStack(alignment: .leading) {
             if let shown {
-                Sweep(text: lines[shown.index].text, progress: shown.progress, color: color)
-                    .id(shown.index)
-                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                            removal: .move(edge: .top).combined(with: .opacity)))
+                Sweep(deck: deck, text: lines[shown].text, color: color) { position in
+                    Self.progress(lines, shown, position - source.offset + LyricsStore.lead)
+                }
+                .id(shown)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                        removal: .move(edge: .top).combined(with: .opacity)))
             } else if !lines.isEmpty {
                 Image(systemName: "music.note").font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.fg.opacity(0.3))
                     .transition(.opacity)
@@ -268,32 +277,77 @@ struct DeckLyricLine: View {
         }
         .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .leading)
         .clipped()
-        .animation(.spring(duration: 0.4, bounce: 0.15), value: shown?.index)
+        .animation(.spring(duration: 0.4, bounce: 0.15), value: shown)
+        .onChange(of: source, initial: true) { tracker.follow(deck, lines: source.lines, offset: source.offset) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(shown.map { lines[$0.index].text } ?? "")
+        .accessibilityLabel(shown.map { lines[$0].text } ?? "")
     }
 
-    /// Línea a la vista y cuánto se ha cantado de ella (0…1). nil en las pausas largas entre líneas.
-    private func visible(_ lines: [LyricLine], _ index: Int, _ time: Double) -> (index: Int, progress: Double)? {
+    /// Fin de la línea y comienzo de la siguiente.
+    private static func bounds(_ lines: [LyricLine], _ index: Int) -> (end: Double, next: Double) {
         let line = lines[index]
         let next = index + 1 < lines.count ? lines[index + 1].start : line.start + 6
         // Sin fin medido, la línea dura hasta la siguiente (como mucho 8 s).
-        let end = max(line.start + 0.8, min(line.end ?? next, next, line.start + 8))
-        if time > end + Self.gap, next - end > Self.gap { return nil }
-        return (index, min(1, max(0, (time - line.start) / (end - line.start))))
+        return (max(line.start + 0.8, min(line.end ?? next, next, line.start + 8)), next)
     }
 
-    private struct Sweep: View {
+    /// Línea a la vista en `time`; nil antes de la primera y en las pausas largas entre líneas.
+    static func visibleLine(_ lines: [LyricLine], at time: Double) -> Int? {
+        guard let index = LyricsStore.activeLine(in: lines, at: time) else { return nil }
+        let (end, next) = bounds(lines, index)
+        return time > end + gap && next - end > gap ? nil : index
+    }
+
+    /// Cuánto se ha cantado de la línea (0…1).
+    static func progress(_ lines: [LyricLine], _ index: Int, _ time: Double) -> Double {
+        let start = lines[index].start
+        return min(1, max(0, (time - start) / (bounds(lines, index).end - start)))
+    }
+
+    /// Sigue al deck y publica la línea a la vista solo cuando cambia.
+    @Observable
+    final class LineTracker: DeckFollower {
+        private(set) var index: Int?
+        @ObservationIgnored private var lines: [LyricLine] = []
+        @ObservationIgnored private var offset = 0.0
+
+        func follow(_ deck: Deck, lines: [LyricLine], offset: Double) {
+            self.lines = lines
+            self.offset = offset
+            deck.addFollower(self)
+            deckMoved(to: deck.position)
+        }
+
+        func deckMoved(to position: Double) {
+            let current = DeckLyricLine.visibleLine(lines, at: position - offset + LyricsStore.lead)
+            if current != index { index = current }
+        }
+    }
+
+    private struct Label: View, Equatable {
         let text: String
-        let progress: Double
         let color: Color
 
         var body: some View {
-            let label = Text(text).font(.gl(size: 20, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-            label.foregroundStyle(Ink.fg.opacity(0.5))
-                .overlay(alignment: .leading) {
-                    label.foregroundStyle(Ink.vivid(color))
-                        .mask(alignment: .leading) { Rectangle().scaleEffect(x: progress, anchor: .leading) }
+            Text(text).font(.gl(size: 20, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(color)
+        }
+    }
+
+    /// El mismo texto dos veces, con el mismo espacio disponible para que coincidan: apagado debajo y de color encima.
+    private struct Sweep: View {
+        let deck: Deck
+        let text: String
+        let color: Color
+        let progress: (Double) -> Double
+        @State private var textWidth: CGFloat = 0
+
+        var body: some View {
+            let width = textWidth
+            Label(text: text, color: Ink.fg.opacity(0.5))
+                .background { GeometryReader { geo in Color.clear.onChange(of: geo.size.width, initial: true) { textWidth = $1 } } }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay {
+                    LiveReveal(deck: deck, shows: .played, content: Label(text: text, color: Ink.vivid(color))) { progress($0) * width }
                 }
         }
     }

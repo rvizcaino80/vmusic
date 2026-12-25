@@ -246,4 +246,25 @@ final class LyricsTests: XCTestCase {
         XCTAssertEqual(windows[1].start, 290, accuracy: 0.001)
         XCTAssertEqual(windows.last?.end ?? 0, 1200, accuracy: 0.001)
     }
+
+    // MARK: - Letra en el deck
+
+    func testDeckLineHidesDuringLongPauses() {
+        let lines = [LyricLine(id: 0, start: 10, end: 12, text: "a", confidence: nil), LyricLine(id: 1, start: 30, end: nil, text: "b", confidence: nil)]
+        XCTAssertNil(DeckLyricLine.visibleLine(lines, at: 9.9))
+        XCTAssertEqual(DeckLyricLine.visibleLine(lines, at: 10), 0)
+        XCTAssertEqual(DeckLyricLine.visibleLine(lines, at: 15.9), 0)
+        XCTAssertNil(DeckLyricLine.visibleLine(lines, at: 16.1))
+        XCTAssertEqual(DeckLyricLine.visibleLine(lines, at: 30), 1)
+        XCTAssertNil(DeckLyricLine.visibleLine([], at: 5))
+    }
+
+    func testDeckLineProgress() {
+        let lines = [LyricLine(id: 0, start: 10, end: 12, text: "a", confidence: nil), LyricLine(id: 1, start: 30, end: nil, text: "b", confidence: nil)]
+        XCTAssertEqual(DeckLyricLine.progress(lines, 0, 9), 0)
+        XCTAssertEqual(DeckLyricLine.progress(lines, 0, 11), 0.5, accuracy: 0.001)
+        XCTAssertEqual(DeckLyricLine.progress(lines, 0, 20), 1)
+        // La última, sin fin medido, dura 6 s.
+        XCTAssertEqual(DeckLyricLine.progress(lines, 1, 33), 0.5, accuracy: 0.001)
+    }
 }

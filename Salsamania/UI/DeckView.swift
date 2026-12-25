@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Onda del deck. Vista aparte: es lo único que se refresca con cada avance de la reproducción.
+/// Onda del deck. El avance lo mueve una capa que sigue al deck: SwiftUI no interviene mientras suena.
 struct DeckWave: View {
     let deck: Deck
     let color: Color
     var height: CGFloat = 132
 
     var body: some View {
-        WaveformView(peaks: deck.peaks, duration: deck.duration, position: deck.position,
+        WaveformView(peaks: deck.peaks, duration: deck.duration, live: deck,
                      start: deck.startMark, end: deck.endMark, color: color,
                      cursor: deck.status == .fading ? .red : Ink.fg, shade: Ink.fg,
                      onSeek: deck.canSeek ? { deck.seek(to: $0) } : nil)
@@ -371,7 +371,8 @@ private struct WaveBars: View, Equatable {
 struct WaveformView: View {
     let peaks: [Float]
     let duration: Double
-    let position: Double
+    /// Deck cuyo avance se pinta sobre la onda; nil para una onda fija.
+    var live: Deck?
     let start: Double
     let end: Double
     let color: Color
@@ -387,12 +388,18 @@ struct WaveformView: View {
             let width = geo.size.width
             let height = geo.size.height
             let ready = duration > 0 && !peaks.isEmpty
-            let playedX = ready ? CGFloat(min(max(0, position / duration), 1)) * width : 0
             ZStack(alignment: .topLeading) {
                 // Lo ya reproducido se ve atenuado; lo pendiente, a color completo.
                 EquatableView(content: WaveBars(peaks: peaks, color: color)).opacity(0.45)
-                EquatableView(content: WaveBars(peaks: peaks, color: color))
-                    .mask(alignment: .leading) { Rectangle().padding(.leading, playedX) }
+                if let live {
+                    let duration = duration
+                    LiveReveal(deck: live, shows: .pending, content: WaveBars(peaks: peaks, color: color)) { position in
+                        ready ? CGFloat(position / duration) * width : 0
+                    }
+                    .allowsHitTesting(false)
+                } else {
+                    EquatableView(content: WaveBars(peaks: peaks, color: color))
+                }
                 if ready {
                     // Zonas fuera de las marcas de inicio y fin.
                     if start > 0 {
@@ -402,7 +409,11 @@ struct WaveformView: View {
                         let x = CGFloat(end / duration) * width
                         Rectangle().fill(shade.opacity(0.28)).frame(width: max(0, width - x), height: height).offset(x: x)
                     }
-                    if showsCursor { Rectangle().fill(cursor).frame(width: 2, height: height).offset(x: playedX - 1) }
+                    if let live, showsCursor {
+                        let duration = duration
+                        LiveCursor(deck: live, color: cursor) { CGFloat(min(max(0, $0 / duration), 1)) * width }
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .frame(width: width, height: height, alignment: .topLeading)
@@ -416,7 +427,7 @@ struct WaveformView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Onda de la canción")
-            .accessibilityValue("\(Song.format(seconds: position)) de \(Song.format(seconds: duration))")
+            .accessibilityValue(live.map { "Faltan \(Song.format(seconds: Double($0.shownRemaining))) de \(Song.format(seconds: duration))" } ?? "")
         }
     }
 }

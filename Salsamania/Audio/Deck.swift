@@ -1,6 +1,11 @@
 import AVFoundation
 import AppKit
 
+/// Algo que se mueve con la reproducción de un deck sin pasar por SwiftUI.
+protocol DeckFollower: AnyObject {
+    func deckMoved(to position: Double)
+}
+
 /// Un deck de reproducción. Los tiempos son siempre segundos del archivo original.
 @Observable
 final class Deck {
@@ -12,10 +17,25 @@ final class Deck {
     }
 
     let name: String
-    private(set) var status: Status = .empty
-    private(set) var song: Song?
-    private(set) var position: Double = 0
-    private(set) var duration: Double = 0
+    private(set) var status: Status = .empty { didSet { positionChanged() } }
+    private(set) var song: Song? { didSet { positionChanged() } }
+    /// Posición en segundos del archivo. Cambia 30 veces por segundo y por eso no se observa: una vista que la
+    /// leyera obligaría a recalcular la ventana entera en cada avance. Para pintarla hay tres caminos:
+    /// `DeckFollower` (capas que se mueven sin pasar por SwiftUI), `remaining` y `shownRemaining` (una vez por
+    /// segundo) y `fadeProgress` / `secondsUntilFade` (en cada avance, pero solo durante la mezcla y justo antes).
+    @ObservationIgnored private(set) var position: Double = 0 { didSet { positionChanged() } }
+    /// Segundos enteros que faltan hasta la marca de fin, tal como se muestran.
+    private(set) var shownRemaining = 0
+    /// Lo mismo en segundos reales (cuenta la velocidad) y sin el crossfade: lo que falta para la siguiente.
+    private(set) var shownUntilNext = 0
+    /// Faltan `fadeNotice` segundos o menos para que empiece la mezcla.
+    private(set) var isNearFade = false
+    /// Cambia en cada avance, solo mientras algo animado por SwiftUI depende de él.
+    private var fadeTick = 0
+    @ObservationIgnored private let followers = NSHashTable<AnyObject>.weakObjects()
+    /// Segundos antes de la mezcla en que empieza el anticipo del borde del otro deck.
+    static let fadeNotice: Double = 4
+    private(set) var duration: Double = 0 { didSet { positionChanged() } }
     private(set) var peaks: [Float] = []
     private(set) var speedAdded = 0
     private(set) var cover: NSImage?
@@ -120,8 +140,31 @@ final class Deck {
 
     /// Segundos reales que faltan para la marca de fin, a la velocidad actual.
     var remaining: Double {
+        _ = shownUntilNext
+        return realRemaining
+    }
+
+    private var realRemaining: Double {
         guard song != nil, status != .empty, status != .loading else { return 0 }
         return max(0, (endMark - position) / rate)
+    }
+
+    // MARK: - Avance
+
+    /// Avisa a `follower` en cada cambio de posición. No lo retiene.
+    func addFollower(_ follower: DeckFollower) { followers.add(follower) }
+    func removeFollower(_ follower: DeckFollower) { followers.remove(follower) }
+
+    private func positionChanged() {
+        // Solo se publica lo que cambia a la vista: escribir el mismo valor también avisaría a las vistas.
+        let left = Song.wholeSeconds(endMark - position)
+        if left != shownRemaining { shownRemaining = left }
+        let next = Song.wholeSeconds(realRemaining - crossfadeLength)
+        if next != shownUntilNext { shownUntilNext = next }
+        let near = (untilFade ?? .infinity) <= Self.fadeNotice
+        if near != isNearFade { isNearFade = near }
+        if near || status == .fading { fadeTick &+= 1 }
+        for follower in followers.allObjects { (follower as? DeckFollower)?.deckMoved(to: position) }
     }
 
     var canEject: Bool { song != nil && !status.isSounding && status != .loading }
@@ -431,12 +474,19 @@ final class Deck {
     /// Avance del crossfade de salida (0…1) mientras este deck se está apagando; nil si no está mezclando.
     var fadeProgress: Double? {
         guard status == .fading, fadeLength > 0 else { return nil }
+        _ = fadeTick
         return min(1, max(0, 1 - (fadeEndAt - position) / rate / fadeLength))
     }
 
     /// Segundos reales que faltan para que este deck empiece a mezclar hacia el otro (mientras suena).
     /// Usa las mismas reglas que `tick()`: el crossfade antes del final o el punto de mezcla adelantado.
+    /// Una vista que lo lea se refresca al entrar en los últimos `fadeNotice` segundos y, desde ahí, en cada avance.
     var secondsUntilFade: Double? {
+        if isNearFade { _ = fadeTick }
+        return untilFade
+    }
+
+    private var untilFade: Double? {
         guard status == .playing, let song else { return nil }
         let r = rate
         let end = endMark

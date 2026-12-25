@@ -80,8 +80,11 @@ struct Song: Identifiable, Hashable {
     /// Apple, de hasta 10 cifras. Los MP3 importados llevan 13 cifras de fecha más letras, y los de YouTube 11 caracteres.
     var isAppleMusic: Bool { (1...10).contains(ytid.count) && ytid.allSatisfy { $0.isASCII && $0.isNumber } }
 
+    /// Segundos enteros que muestra `format(seconds:)`.
+    static func wholeSeconds(_ seconds: Double) -> Int { max(0, Int(seconds.rounded())) }
+
     static func format(seconds: Double) -> String {
-        let s = max(0, Int(seconds.rounded()))
+        let s = wholeSeconds(seconds)
         return String(format: "%02d:%02d", s / 60, s % 60)
     }
 }

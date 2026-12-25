@@ -70,7 +70,7 @@ struct WaveEditorView: View {
             let height = geo.size.height
             let duration = editor.duration
             ZStack(alignment: .topLeading) {
-                WaveformView(peaks: editor.peaks, duration: duration, position: 0, start: editor.marks.start, end: editor.marks.end,
+                WaveformView(peaks: editor.peaks, duration: duration, start: editor.marks.start, end: editor.marks.end,
                              color: color, onSeek: nil, showsCursor: false)
                     .allowsHitTesting(false)
                 if duration > 0, width > 0 {
