@@ -177,9 +177,8 @@ enum ListImport {
         let result = try await Tools.run(ytdlp, args, timeout: 90)
         let found = parseSearch(json: Data(result.stdout.utf8))
         guard !found.isEmpty else {
-            let detail = result.stderr.trimmed
             // Sin resultados y con error: se informa el error (por ejemplo, sin conexión) en vez de «sin resultado».
-            if result.status != 0, !detail.isEmpty { throw ToolError(message: String(detail.suffix(200))) }
+            if result.status != 0, !result.stderr.trimmed.isEmpty { throw YouTubeBlock.error(stderr: result.stderr, limit: 200, fallback: "") }
             return nil
         }
         // El primero cuyo título coincide; si ninguno coincide, el primero de la búsqueda, marcado como dudoso.

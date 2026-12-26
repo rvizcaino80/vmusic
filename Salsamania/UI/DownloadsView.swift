@@ -143,7 +143,15 @@ struct DownloadsListView: View {
                 Text(task.title).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(0.12)).lineLimit(1)
                 switch task.state {
                 case .queued: Text("En espera").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
-                case .downloading: Text("Descargando…").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+                case .downloading:
+                    Group {
+                        if let retry = task.blockRetry {
+                            Text("YouTube la bloqueó por ahora. Reintento \(retry.number) de \(YouTubeBlock.delays.count) a las \(retry.at.formatted(date: .omitted, time: .standard))")
+                        } else {
+                            Text("Descargando…")
+                        }
+                    }
+                    .font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
                 case .saving: Text("Guardando en la biblioteca…").font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
                 case .done: Text("Completada").font(.gl(.callout)).foregroundStyle(Ink.success)
                 case .failed(let reason): Text(reason).font(.gl(.callout)).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
@@ -162,7 +170,7 @@ struct DownloadsListView: View {
                 }
                 Button("Quitar") { manager.dismiss(task.id) }
             case .downloading, .saving:
-                EmptyView()
+                if task.blockRetry != nil { Button("Cancelar") { manager.dismiss(task.id) } }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

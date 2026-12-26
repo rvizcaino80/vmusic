@@ -127,8 +127,7 @@ final class StreamPreview {
         args.append("https://www.youtube.com/watch?v=\(videoID)")
         let result = try await Tools.run(ytdlp, args, timeout: 60)
         guard let line = result.stdout.split(whereSeparator: \.isNewline).first, let url = URL(string: String(line)), url.scheme?.hasPrefix("http") == true else {
-            let detail = result.stderr.trimmed
-            throw ToolError(message: detail.isEmpty ? "No se pudo preparar el audio para escucharlo" : String(detail.suffix(200)))
+            throw YouTubeBlock.error(stderr: result.stderr, limit: 200, fallback: "No se pudo preparar el audio para escucharlo")
         }
         return url
     }

@@ -43,6 +43,8 @@ struct DownloadTask: Identifiable {
     /// Lo que se pidió descargar, para poder reintentar.
     var request: DownloadRequest?
     var startedAt: Date?
+    /// Reintento pendiente por un bloqueo temporal de YouTube (nil si no está esperando).
+    var blockRetry: YouTubeBlock.Retry?
 
     var isActive: Bool { state == .queued || state == .downloading || state == .saving }
     var isRunning: Bool { state == .downloading || state == .saving }
@@ -75,6 +77,8 @@ final class DownloadManager {
     func dismiss(_ id: UUID) {
         waiting.removeAll { $0.id == id }
         tasks.removeAll { $0.id == id }
+        // La que esperaba para reintentar ocupaba un hueco.
+        pump()
     }
 
     /// Cancela todas las que están en espera. Las que ya se están descargando terminan.
@@ -156,7 +160,13 @@ final class DownloadManager {
             var saved = false
             do {
                 let folder = Tools.randomFolder()
-                let dest = try await Self.download(videoID: request.videoID, folder: folder)
+                let dest = try await Self.download(videoID: request.videoID, folder: folder) { @MainActor retry in
+                    // Se quitó de la lista mientras esperaba: no se reintenta.
+                    guard let index = self.tasks.firstIndex(where: { $0.id == task.id }) else { throw CancellationError() }
+                    self.tasks[index].blockRetry = retry
+                    // La espera no cuenta para estimar lo que tarda una descarga.
+                    if retry == nil { self.tasks[index].startedAt = Date() }
+                }
                 downloaded = dest
                 update(task.id, .saving)
                 guard let duration = Tools.audioDuration(dest) else { throw ToolError(message: "No se pudo leer la duración del mp3") }
@@ -244,7 +254,15 @@ final class DownloadManager {
     private static let networkArgs = ["--force-ipv4"]
 
     /// Baja con yt-dlp el audio original de un vídeo a la carpeta de trabajo y devuelve el archivo.
-    private static func fetchSource(videoID: String, into work: URL, ytdlp: URL, ffmpeg: URL) async throws -> URL {
+    /// Si YouTube la bloquea, espera y reintenta (ver `YouTubeBlock`).
+    private static func fetchSource(videoID: String, into work: URL, ytdlp: URL, ffmpeg: URL, delays: [TimeInterval] = YouTubeBlock.delays,
+                                    onRetry: (YouTubeBlock.Retry?) async throws -> Void = { _ in }) async throws -> URL {
+        try await YouTubeBlock.retrying(delays: delays, onRetry: onRetry) {
+            try await fetchSourceOnce(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg)
+        }
+    }
+
+    private static func fetchSourceOnce(videoID: String, into work: URL, ytdlp: URL, ffmpeg: URL) async throws -> URL {
         var args = ["--no-playlist"] + networkArgs
         if let deno = Paths.binary("deno") { args += ["--js-runtimes", "deno:\(deno.path)"] }
         // Caché propia y vacía en cada descarga: con una compartida y `--rm-cache-dir`, dos descargas
@@ -255,8 +273,7 @@ final class DownloadManager {
         let result = try await Tools.run(ytdlp, args)
         guard let source = (try? FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?
             .first(where: { $0.lastPathComponent.hasPrefix(videoID) && $0.pathExtension != "part" }) else {
-            let detail = String(result.stderr.trimmed.suffix(400))
-            throw ToolError(message: detail.isEmpty ? "No se pudo descargar el audio" : detail)
+            throw YouTubeBlock.error(stderr: result.stderr, limit: 400, fallback: "No se pudo descargar el audio")
         }
         return source
     }
@@ -274,7 +291,8 @@ final class DownloadManager {
         let work = fm.temporaryDirectory.appendingPathComponent("salsamania-fx-\(UUID().uuidString)")
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
-        let source = try await fetchSource(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg)
+        // El panel de efectos espera el resultado: un solo reintento, el más corto.
+        let source = try await fetchSource(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg, delays: Array(YouTubeBlock.delays.prefix(1)))
         let dest = fm.temporaryDirectory.appendingPathComponent("salsamania-fx-\(UUID().uuidString).m4a")
         let convert = try await Tools.run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", source.path, "-vn",
                                                    "-t", String(effectMinutes * 60), "-c:a", "aac", "-b:a", "192k", dest.path])
@@ -286,7 +304,8 @@ final class DownloadManager {
     }
 
     /// Descarga el audio, lo convierte a MP3 192k recortando silencios y normaliza la ganancia.
-    static func download(videoID: String, folder: String, saveAs name: String? = nil) async throws -> URL {
+    static func download(videoID: String, folder: String, saveAs name: String? = nil,
+                         onRetry: (YouTubeBlock.Retry?) async throws -> Void = { _ in }) async throws -> URL {
         let fm = FileManager.default
         let ytdlp = try Tools.require("yt-dlp")
         let ffmpeg = try Tools.require("ffmpeg")
@@ -294,7 +313,7 @@ final class DownloadManager {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
-        let source = try await fetchSource(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg)
+        let source = try await fetchSource(videoID: videoID, into: work, ytdlp: ytdlp, ffmpeg: ffmpeg, onRetry: onRetry)
 
         let folderURL = Paths.musicDir.appendingPathComponent(folder)
         try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
@@ -355,8 +374,7 @@ final class DownloadManager {
         args.append("https://www.youtube.com/playlist?list=\(listID)")
         let result = try await Tools.run(ytdlp, args, timeout: 120)
         guard let parsed = Self.parsePlaylist(json: Data(result.stdout.utf8)), allowEmpty || !parsed.entries.isEmpty else {
-            let detail = String(result.stderr.trimmed.suffix(300))
-            throw ToolError(message: detail.isEmpty ? "No se pudo leer la playlist" : detail)
+            throw YouTubeBlock.error(stderr: result.stderr, limit: 300, fallback: "No se pudo leer la playlist")
         }
         return parsed
     }

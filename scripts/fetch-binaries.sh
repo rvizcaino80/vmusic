@@ -9,7 +9,7 @@
 #   scripts/fetch-binaries.sh [carpeta-del-proyecto-electron/resources/bin] [versión-de-yt-dlp]
 set -euo pipefail
 SRC="${1:-$HOME/Work/Personal/v-music-frontend/resources/bin}"
-YTDLP_VERSION="${2:-2026.11.23}"
+YTDLP_VERSION="${2:-2026.12.12}"
 DST="$(cd "$(dirname "$0")/.." && pwd)/Vendor/bin"
 mkdir -p "$DST"
 for b in ffmpeg aacgain deno; do
