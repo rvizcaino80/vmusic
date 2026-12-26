@@ -19,10 +19,12 @@ struct SharedSong: Equatable {
     var end: Double?
     var speed: Int
     var noCrossfade: Bool
+    var noCrossfadeIn: Bool
     var note: String?
 
     init(videoID: String, title: String, artists: [String], cantante: String? = nil, compositor: String? = nil, tags: [String] = [],
-         start: Double? = nil, end: Double? = nil, speed: Int = 0, noCrossfade: Bool = false, note: String? = nil) {
+         start: Double? = nil, end: Double? = nil, speed: Int = 0, noCrossfade: Bool = false, noCrossfadeIn: Bool = false,
+         note: String? = nil) {
         self.videoID = videoID
         self.title = title
         self.artists = artists
@@ -33,6 +35,7 @@ struct SharedSong: Equatable {
         self.end = end
         self.speed = speed
         self.noCrossfade = noCrossfade
+        self.noCrossfadeIn = noCrossfadeIn
         self.note = note
     }
 
@@ -42,13 +45,14 @@ struct SharedSong: Equatable {
         self.init(videoID: song.ytid, title: song.name, artists: song.artists.map(\.name), cantante: song.cantante, compositor: song.compositor,
                   // La etiqueta automática de «agregado reciente» es de cada biblioteca: no se comparte.
                   tags: song.tags.filter { $0.id != Tag.recentID }.map(\.name),
-                  start: song.start, end: song.end, speed: song.speed, noCrossfade: song.noCrossfade, note: song.note?.nilIfEmpty)
+                  start: song.start, end: song.end, speed: song.speed, noCrossfade: song.noCrossfade, noCrossfadeIn: song.noCrossfadeIn,
+                  note: song.note?.nilIfEmpty)
     }
 
     func encoded() -> Data {
         var object: [String: Any] = [
             "salsamania": Self.formatVersion, "tipo": "cancion", "video": videoID, "titulo": title, "artistas": artists, "etiquetas": tags,
-            "velocidad": speed, "sinCrossfade": noCrossfade,
+            "velocidad": speed, "sinCrossfade": noCrossfade, "arrancaSinCrossfade": noCrossfadeIn,
         ]
         if let cantante { object["cantante"] = cantante }
         if let compositor { object["compositor"] = compositor }
@@ -75,6 +79,7 @@ struct SharedSong: Equatable {
         return SharedSong(videoID: video, title: title, artists: list("artistas"), cantante: text("cantante"), compositor: text("compositor"),
                           tags: list("etiquetas"), start: seconds("inicio"), end: seconds("fin"),
                           speed: min(50, max(-50, object["velocidad"] as? Int ?? 0)), noCrossfade: object["sinCrossfade"] as? Bool ?? false,
+                          noCrossfadeIn: object["arrancaSinCrossfade"] as? Bool ?? false,
                           note: text("nota"))
     }
 
@@ -95,6 +100,7 @@ struct SharedSong: Equatable {
             lines.append("Marcas: " + [start.map { "inicio \(Song.format(seconds: $0))" }, end.map { "fin \(Song.format(seconds: $0))" }].compactMap { $0 }.joined(separator: ", "))
         }
         if speed != 0 { lines.append("Velocidad: \(speed > 0 ? "+" : "")\(speed)") }
+        if noCrossfadeIn { lines.append("Arranca sin crossfade") }
         if noCrossfade { lines.append("Termina sin crossfade") }
         return lines
     }

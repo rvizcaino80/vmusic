@@ -21,6 +21,7 @@ extension SharedSong {
         if let end { object["e"] = (end * 10).rounded() / 10 }
         if speed != 0 { object["p"] = speed }
         if noCrossfade { object["x"] = 1 }
+        if noCrossfadeIn { object["i"] = 1 }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         // En base64: el texto del QR queda en caracteres simples y las tildes llegan intactas.
         return Self.cardPrefix + data.base64EncodedString()
@@ -35,7 +36,8 @@ extension SharedSong {
               let title = (object["t"] as? String)?.trimmed, !title.isEmpty else { return nil }
         self.init(videoID: video, title: title, artists: object["a"] as? [String] ?? [], cantante: object["c"] as? String, compositor: nil,
                   tags: object["g"] as? [String] ?? [], start: object["s"] as? Double, end: object["e"] as? Double,
-                  speed: min(50, max(-50, object["p"] as? Int ?? 0)), noCrossfade: (object["x"] as? Int ?? 0) == 1, note: nil)
+                  speed: min(50, max(-50, object["p"] as? Int ?? 0)), noCrossfade: (object["x"] as? Int ?? 0) == 1,
+                  noCrossfadeIn: (object["i"] as? Int ?? 0) == 1, note: nil)
     }
 }
 

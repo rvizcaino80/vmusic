@@ -350,7 +350,7 @@ final class MixLogicTests: XCTestCase {
 
     func testSharedSongRoundTrip() throws {
         let original = SharedSong(videoID: "abcdefghijk", title: "Una canción", artists: ["Uno", "Dos"], cantante: "Alguien", compositor: nil,
-                                  tags: ["salsa", "navidad"], start: 12.5, end: 200, speed: -3, noCrossfade: true, note: "Empieza suave")
+                                  tags: ["salsa", "navidad"], start: 12.5, end: 200, speed: -3, noCrossfade: true, noCrossfadeIn: true, note: "Empieza suave")
         XCTAssertEqual(try SharedSong.decode(original.encoded()), original)
         XCTAssertEqual(original.fileName, "Una canción - Uno, Dos.salsamania")
 
@@ -358,6 +358,7 @@ final class MixLogicTests: XCTestCase {
         let minimal = try SharedSong.decode(Data(#"{"salsamania":1,"video":"abcdefghijk","titulo":"Sola"}"#.utf8))
         XCTAssertEqual(minimal.artists, [])
         XCTAssertEqual(minimal.speed, 0)
+        XCTAssertFalse(minimal.noCrossfadeIn)
         XCTAssertNil(minimal.start)
 
         // Lo que no es una ficha, está incompleto o viene de una versión más nueva se rechaza.
@@ -384,7 +385,7 @@ final class MixLogicTests: XCTestCase {
 
     func testSongCardPayloadRoundTrip() {
         let original = SharedSong(videoID: "abcdefghijk", title: "Canción con tildes", artists: ["Uno", "Dos"], cantante: "Alguien",
-                                  tags: ["salsa"], start: 12.5, end: 200, speed: -3, noCrossfade: true, note: "No viaja en la tarjeta")
+                                  tags: ["salsa"], start: 12.5, end: 200, speed: -3, noCrossfade: true, noCrossfadeIn: true, note: "No viaja en la tarjeta")
         let text = original.cardPayload()
         // Solo caracteres simples, y corto: el QR debe tener pocos módulos.
         XCTAssertTrue(text.hasPrefix("salsamania:"))

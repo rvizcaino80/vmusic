@@ -104,6 +104,11 @@ final class Mixer {
                     }
                 }
             }
+            deck.nextStartsWithoutCrossfade = { [weak self, weak deck] in
+                // Con la pausa automática no entra ninguna canción: la que suena termina como siempre.
+                guard let self, let deck, !self.autopause else { return false }
+                return self.other(than: deck).song?.noCrossfadeIn == true
+            }
             deck.onLoadFailed = { [weak self] song in
                 // El deck quedó vacío: se rellena con la siguiente de la cola.
                 self?.onLoadFailed?(song)
@@ -230,7 +235,7 @@ final class Mixer {
         if deck.isTempoSynced { return .factor(deck.syncFactor) }
         guard !deck.status.isSounding, deck.song != nil,
               let playing = audio.decks.first(where: { $0 !== deck && $0.status == .playing }),
-              playing.song?.noCrossfade != true else { return nil }
+              !playing.endsWithoutCrossfade else { return nil }
         guard let incoming = deck.song?.bpm, let outgoing = playing.song?.bpm else { return .missingBPM }
         let a = outgoing * playing.rate, b = incoming * deck.naturalRate
         let factor = Mixer.tempoSyncFactor(outgoing: a, incoming: b)
@@ -249,13 +254,13 @@ final class Mixer {
         if deck.isTempoSynced { return deck.syncFactor }
         guard !deck.status.isSounding, let incoming = deck.song?.bpm,
               let playing = audio.decks.first(where: { $0 !== deck && $0.status == .playing }),
-              playing.song?.noCrossfade != true, let outgoing = playing.song?.bpm else { return nil }
+              !playing.endsWithoutCrossfade, let outgoing = playing.song?.bpm else { return nil }
         return Mixer.tempoSyncFactor(outgoing: outgoing * playing.rate, incoming: incoming * deck.naturalRate)
     }
 
     private func applyTempoSync(from outgoing: Deck, to incoming: Deck) {
         // Sin crossfade no hay tramo compartido: igualar el tempo no aporta nada.
-        guard shouldMatchTempo?() == true, outgoing.song?.noCrossfade != true, let a = outgoing.song?.bpm, let b = incoming.song?.bpm else {
+        guard shouldMatchTempo?() == true, !outgoing.endsWithoutCrossfade, let a = outgoing.song?.bpm, let b = incoming.song?.bpm else {
             incoming.setTempoSync(1)
             return
         }
