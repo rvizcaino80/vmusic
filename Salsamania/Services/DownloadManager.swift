@@ -22,6 +22,7 @@ struct SongExtras {
     var end: Double?
     var speed = 0
     var noCrossfade = false
+    var noCrossfadeIn = false
 }
 
 /// Playlist de destino de una descarga y el orden original de la lista de YouTube (identificadores de video).
@@ -172,6 +173,7 @@ final class DownloadManager {
                     if start != nil || end != nil { try? model.db.updateMarkers(id: id, start: start, end: end) }
                     if extras.speed != 0 { try? model.db.saveSpeed(id: id, speed: extras.speed) }
                     if extras.noCrossfade { try? model.db.setNoCrossfade(id: id, value: true) }
+                    if extras.noCrossfadeIn { try? model.db.setNoCrossfadeIn(id: id, value: true) }
                 }
                 if let target = request.playlist { addToPlaylist(songID: id, videoID: request.videoID, target: target) }
                 var cover: (data: Data, ext: String)?

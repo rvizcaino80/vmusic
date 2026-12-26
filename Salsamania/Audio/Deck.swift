@@ -43,6 +43,8 @@ final class Deck {
 
     // Eventos hacia el controlador de mezcla.
     @ObservationIgnored var onLoaded: (() -> Void)?
+    /// Dice si la canción que va a entrar por el otro deck está marcada para arrancar sin crossfade.
+    @ObservationIgnored var nextStartsWithoutCrossfade: (() -> Bool)?
     @ObservationIgnored var onFading: (() -> Void)?
     @ObservationIgnored var onFinished: ((Song) -> Void)?
     @ObservationIgnored var onStopped: (() -> Void)?
@@ -467,9 +469,12 @@ final class Deck {
         }
     }
 
-    /// Duración del crossfade con que termina la canción cargada: la de Ajustes, o 0 si la canción
-    /// está marcada para terminar sin crossfade.
-    var crossfadeLength: Double { song?.noCrossfade == true ? 0 : settings.crossfaderTime }
+    /// La canción cargada llega a su final sin mezclarse: porque está marcada para terminar sin crossfade
+    /// o porque la que entra está marcada para arrancar sin él.
+    var endsWithoutCrossfade: Bool { song?.noCrossfade == true || nextStartsWithoutCrossfade?() == true }
+
+    /// Duración del crossfade con que termina la canción cargada: la de Ajustes, o 0 si termina sin crossfade.
+    var crossfadeLength: Double { endsWithoutCrossfade ? 0 : settings.crossfaderTime }
 
     /// Avance del crossfade de salida (0…1) mientras este deck se está apagando; nil si no está mezclando.
     var fadeProgress: Double? {
@@ -487,12 +492,12 @@ final class Deck {
     }
 
     private var untilFade: Double? {
-        guard status == .playing, let song else { return nil }
+        guard status == .playing, song != nil else { return nil }
         let r = rate
         let end = endMark
         let crossfade = crossfadeLength
         var seconds = (end - position) / r - crossfade
-        if song.noCrossfade != true, let fade = fadeStartSec {
+        if !endsWithoutCrossfade, let fade = fadeStartSec {
             seconds = min(seconds, (min(fade, end - max(0.1, crossfade) * r) - position) / r)
         }
         return max(0, seconds)
@@ -522,7 +527,7 @@ final class Deck {
             let end = endMark
             var trigger = (end - position) / r <= crossfade
             // Sin crossfade tampoco cuenta el punto de mezcla adelantado: la canción llega a su final.
-            if !trigger, song.noCrossfade != true, let fade = fadeStartSec, position >= min(fade, end - max(0.1, crossfade) * r) {
+            if !trigger, !endsWithoutCrossfade, let fade = fadeStartSec, position >= min(fade, end - max(0.1, crossfade) * r) {
                 trigger = true
             }
             if trigger {

@@ -95,6 +95,7 @@ final class Database {
         if !columns.contains("bpm") { try db.execute("ALTER TABLE Songs ADD COLUMN bpm REAL") }
         if !columns.contains("musicalKey") { try db.execute("ALTER TABLE Songs ADD COLUMN musicalKey TEXT") }
         if !columns.contains("noCrossfade") { try db.execute("ALTER TABLE Songs ADD COLUMN noCrossfade INTEGER NOT NULL DEFAULT 0") }
+        if !columns.contains("noCrossfadeIn") { try db.execute("ALTER TABLE Songs ADD COLUMN noCrossfadeIn INTEGER NOT NULL DEFAULT 0") }
         if !columns.contains("bpmManual") { try db.execute("ALTER TABLE Songs ADD COLUMN bpmManual INTEGER NOT NULL DEFAULT 0") }
         if !columns.contains("loudness") { try db.execute("ALTER TABLE Songs ADD COLUMN loudness REAL") }
     }
@@ -127,7 +128,8 @@ final class Database {
                 cantante: r.string("cantante")?.nilIfEmpty, compositor: r.string("compositor")?.nilIfEmpty,
                 note: r.string("note"), coverZoom: r.double("coverZoom") ?? 0,
                 bpm: r.double("bpm").flatMap { $0 > 0 ? $0 : nil }, musicalKey: r.string("musicalKey")?.nilIfEmpty,
-                noCrossfade: (r.int("noCrossfade") ?? 0) != 0, bpmManual: (r.int("bpmManual") ?? 0) != 0,
+                noCrossfade: (r.int("noCrossfade") ?? 0) != 0, noCrossfadeIn: (r.int("noCrossfadeIn") ?? 0) != 0,
+                bpmManual: (r.int("bpmManual") ?? 0) != 0,
                 loudness: r.double("loudness"),
                 artists: artistsBySong[id] ?? [], tags: tagsBySong[id] ?? [])
         }
@@ -301,6 +303,10 @@ final class Database {
 
     func setNoCrossfade(id: Int64, value: Bool) throws {
         try db.execute("UPDATE Songs SET noCrossfade = ? WHERE id = ?", [value ? 1 : 0, id])
+    }
+
+    func setNoCrossfadeIn(id: Int64, value: Bool) throws {
+        try db.execute("UPDATE Songs SET noCrossfadeIn = ? WHERE id = ?", [value ? 1 : 0, id])
     }
 
     func setCoverZoom(id: Int64, zoom: Double) throws {

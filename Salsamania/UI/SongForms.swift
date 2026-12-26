@@ -235,6 +235,7 @@ struct EditPanel: View {
     @State private var tags: Set<Int64> = []
     @State private var zoom = 0.0
     @State private var noCrossfade = false
+    @State private var noCrossfadeIn = false
     /// Ambientes que no eligen esta canción.
     @State private var excludedIn: Set<String> = []
     @State private var coverURL = ""
@@ -246,12 +247,12 @@ struct EditPanel: View {
 
     private struct Snapshot: Equatable {
         var name: String, cantante: String, compositor: String, note: String
-        var artists: [Int64?], tags: Set<Int64>, zoom: Double, noCrossfade: Bool, excludedIn: Set<String>
+        var artists: [Int64?], tags: Set<Int64>, zoom: Double, noCrossfade: Bool, noCrossfadeIn: Bool, excludedIn: Set<String>
     }
 
     private var snapshot: Snapshot {
         Snapshot(name: name, cantante: cantante, compositor: compositor, note: note, artists: artists, tags: tags,
-                 zoom: zoom, noCrossfade: noCrossfade, excludedIn: excludedIn)
+                 zoom: zoom, noCrossfade: noCrossfade, noCrossfadeIn: noCrossfadeIn, excludedIn: excludedIn)
     }
 
     private var song: Song? { model.library.song(songID) }
@@ -297,6 +298,9 @@ struct EditPanel: View {
                     }
                     Section("Etiquetas") { TagPicker(selection: $tags, model: model) }
                     Section("Mezcla") {
+                        Toggle("Arrancar sin crossfade", isOn: $noCrossfadeIn)
+                            .toggleStyle(CheckToggleStyle())
+                            .helpTip("La canción anterior suena hasta su final y esta entra justo después, sin mezclarse con ella. «Mezclar ahora» sigue usando el crossfade.")
                         Toggle("Terminar sin crossfade", isOn: $noCrossfade)
                             .toggleStyle(CheckToggleStyle())
                             .helpTip("La canción suena hasta su final y la siguiente entra justo después, sin mezclarse con ella. «Mezclar ahora» sigue usando el crossfade.")
@@ -383,6 +387,7 @@ struct EditPanel: View {
         tags = Set(song.tags.map(\.id)).subtracting([Tag.recentID])
         zoom = song.coverZoom
         noCrossfade = song.noCrossfade
+        noCrossfadeIn = song.noCrossfadeIn
         excludedIn = Set(model.continuous.ambiences.filter { $0.excludes(song.id) }.map(\.id))
         previewImage = CoverStore.shared.image(ytid: song.ytid)
         original = snapshot
@@ -428,6 +433,7 @@ struct EditPanel: View {
                                     artistIDs: artists.compactMap { $0 }, tagIDs: Array(tags))
             try model.db.setCoverZoom(id: song.id, zoom: zoom)
             try model.db.setNoCrossfade(id: song.id, value: noCrossfade)
+            try model.db.setNoCrossfadeIn(id: song.id, value: noCrossfadeIn)
             for ambience in model.continuous.ambiences {
                 model.continuous.setExcluded(excludedIn.contains(ambience.id), song: song.id, in: ambience.id)
             }
@@ -857,13 +863,15 @@ struct DownloadPanel: View {
         }
         tags = chosen
         newTag = missing.first ?? ""
-        sharedExtras = SongExtras(start: shared.start, end: shared.end, speed: shared.speed, noCrossfade: shared.noCrossfade)
+        sharedExtras = SongExtras(start: shared.start, end: shared.end, speed: shared.speed, noCrossfade: shared.noCrossfade,
+                                  noCrossfadeIn: shared.noCrossfadeIn)
         sharedVideo = shared.videoID
         model.streamPreview.prepare(shared.videoID)
         var parts = ["Canción compartida. Revisa los datos y pulsa «Descargar»."]
         var extras: [String] = []
         if shared.start != nil || shared.end != nil { extras.append("marcas de inicio y fin") }
         if shared.speed != 0 { extras.append("velocidad \(shared.speed > 0 ? "+" : "")\(shared.speed)") }
+        if shared.noCrossfadeIn { extras.append("arrancar sin crossfade") }
         if shared.noCrossfade { extras.append("terminar sin crossfade") }
         if !extras.isEmpty { parts.append("Trae " + extras.joined(separator: ", ") + ", que se aplican al descargar.") }
         if !missing.isEmpty { parts.append("Etiquetas que no tienes: " + missing.joined(separator: ", ") + ".") }
