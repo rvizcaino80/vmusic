@@ -100,7 +100,11 @@ enum ListImport {
 
     /// Dos títulos son el mismo, con algo de tolerancia. Los títulos muy cortos exigen coincidir más.
     static func sameTitle(_ a: String, _ b: String) -> Bool {
-        let x = plain(a), y = plain(b)
+        samePlainTitle(plain(a), plain(b))
+    }
+
+    /// Lo mismo con los títulos ya reducidos con `plain`.
+    static func samePlainTitle(_ x: String, _ y: String) -> Bool {
         guard !x.isEmpty, !y.isEmpty else { return false }
         if x == y { return true }
         return closeness(x, y) >= (min(x.count, y.count) <= 6 ? 0.9 : 0.82)

@@ -108,6 +108,7 @@ struct Sidebar: View {
             Spacer()
             // Solo aparece cuando hay algo que arreglar.
             let problems = model.library.missingFiles.count + model.library.untagged.count + model.titleStyle.issues.count + model.library.appleMusic.count
+                + model.duplicateGroups.count
             if problems > 0 {
                 item(.problems, "asset:IconWarning", "Solución de problemas", badge: problems, color: Color(hex: 0xfbbf24))
             }

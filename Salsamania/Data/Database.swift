@@ -375,6 +375,30 @@ final class Database {
         try db.execute("DELETE FROM Songs WHERE id = ?", [id])
     }
 
+    /// Elimina una canción repetida y pasa a la que se conserva sus playlists, etiquetas, reproducciones e historial.
+    func mergeSong(id: Int64, into kept: Int64) throws { try Database.mergeSong(id: id, into: kept, in: db) }
+
+    static func mergeSong(id: Int64, into kept: Int64, in db: SQLiteDB) throws {
+        guard id != kept else { return }
+        try db.transaction {
+            let now = SQLDate.string()
+            // En las playlists ocupa el lugar de la repetida, salvo donde ya estaba.
+            try db.execute("""
+                UPDATE PlaylistSongs SET songId = ?, updatedAt = ?
+                WHERE songId = ? AND playlistId NOT IN (SELECT playlistId FROM PlaylistSongs WHERE songId = ?)
+                """, [kept, now, id, kept])
+            try db.execute("""
+                INSERT OR IGNORE INTO SongTags (songId, tagId, createdAt, updatedAt)
+                SELECT ?, tagId, ?, ? FROM SongTags WHERE songId = ? AND tagId <> ?
+                """, [kept, now, now, id, Tag.recentID])
+            try db.execute("UPDATE PlayHistory SET songId = ? WHERE songId = ?", [kept, id])
+            try db.execute("""
+                UPDATE Songs SET playCount = playCount + COALESCE((SELECT playCount FROM Songs WHERE id = ?), 0), updatedAt = ? WHERE id = ?
+                """, [id, now, kept])
+            try db.execute("DELETE FROM Songs WHERE id = ?", [id])
+        }
+    }
+
     // MARK: - Playlists
 
     func loadPlaylists() throws -> [Playlist] {

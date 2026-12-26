@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Solución de problemas: canciones cuyo archivo de audio no existe, canciones que vienen de Apple Music,
-/// canciones sin ninguna etiqueta y títulos que no siguen el estilo de mayúsculas.
+/// Solución de problemas: canciones cuyo archivo de audio no existe, canciones repetidas,
+/// canciones que vienen de Apple Music, canciones sin ninguna etiqueta y títulos que no siguen el estilo de mayúsculas.
 struct ProblemsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var links: [Int64: String] = [:]
@@ -20,17 +20,21 @@ struct ProblemsPanel: View {
         let untagged = model.library.untagged
         let titles = model.titleStyle.issues
         let apple = model.library.appleMusic
+        let repeated = model.duplicateGroups
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Solución de problemas") {
-                Button("Comprobar de nuevo") { model.library.checkFiles() }
+                Button("Comprobar de nuevo") {
+                    model.library.checkFiles()
+                    model.duplicates.refresh(songs: model.library.songs)
+                }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                        if songs.isEmpty && apple.isEmpty && untagged.isEmpty && titles.isEmpty {
+                        if songs.isEmpty && apple.isEmpty && repeated.isEmpty && untagged.isEmpty && titles.isEmpty {
                             VStack(spacing: 10) {
                                 Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
                                 Text("Todo está en orden").font(.gl(.title3).weight(.semibold))
-                                Text("Todas las canciones tienen su archivo de audio de YouTube Music, al menos una etiqueta y el título bien escrito.")
+                                Text("Todas las canciones tienen su archivo de audio de YouTube Music, al menos una etiqueta y el título bien escrito, y no hay repetidas.")
                                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
                             }
                             .frame(maxWidth: .infinity)
@@ -43,14 +47,17 @@ struct ProblemsPanel: View {
                                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             ForEach(songs) { song in card(song) }
                         }
+                        if !repeated.isEmpty {
+                            repeatedSection(repeated).padding(.top, songs.isEmpty ? 0 : 12)
+                        }
                         if !apple.isEmpty {
-                            appleSection(apple).padding(.top, songs.isEmpty ? 0 : 12)
+                            appleSection(apple).padding(.top, songs.isEmpty && repeated.isEmpty ? 0 : 12)
                         }
                         if !untagged.isEmpty {
-                            untaggedSection(untagged).padding(.top, songs.isEmpty && apple.isEmpty ? 0 : 12)
+                            untaggedSection(untagged).padding(.top, songs.isEmpty && apple.isEmpty && repeated.isEmpty ? 0 : 12)
                         }
                         if !titles.isEmpty {
-                            titlesSection(titles).padding(.top, songs.isEmpty && apple.isEmpty && untagged.isEmpty ? 0 : 12)
+                            titlesSection(titles).padding(.top, songs.isEmpty && apple.isEmpty && repeated.isEmpty && untagged.isEmpty ? 0 : 12)
                         }
                         // Siempre disponible, aunque no queden títulos por corregir.
                         namesSection.padding(.top, 12)
@@ -177,6 +184,67 @@ struct ProblemsPanel: View {
                 return
             }
             replacer.setVideo(id, for: song)
+        }
+    }
+
+    // MARK: - Repetidas
+
+    @ViewBuilder private func repeatedSection(_ groups: [[Song]]) -> some View {
+        Text(groups.count == 1 ? "1 canción parece repetida" : "\(groups.count) canciones parecen repetidas")
+            .font(.gl(.title3).weight(.semibold))
+        Text("Coinciden en título y artista. Escúchalas y elige cuál conservar: las demás se quitan de la biblioteca. Si son versiones distintas, márcalas y no volverán a salir.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        ForEach(groups, id: \.first?.id) { group in repeatedCard(group) }
+    }
+
+    private func repeatedCard(_ group: [Song]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(spacing: 0) {
+            ForEach(group) { song in
+                let missing = model.library.missingFiles.contains(song.id)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(song.name).font(.gl(.body).weight(.medium)).foregroundStyle(Ink.gray(0.12))
+                        Text(song.artistsJoined.isEmpty ? "Sin artista" : song.artistsJoined).font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+                        Text(repeatedDetails(song)).font(.gl(.callout)).foregroundStyle(Ink.gray(0.5))
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if missing {
+                        Text("Sin archivo de audio").foregroundStyle(Ink.warning)
+                    } else {
+                        PreviewCell(song: song, model: model)
+                        Button("Conservar esta") { confirmKeep(song, in: group) }
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                Rectangle().fill(Ink.gray(0.88)).frame(height: 1)
+            }
+            HStack {
+                Spacer()
+                Button("No son la misma") { model.duplicates.ignore(group.map(\.id), songs: model.library.songs) }
+                    .tip("Conserva todas y no vuelve a proponerlas como repetidas")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+        .background(shape.fill(Ink.gray(1)))
+        .overlay(shape.strokeBorder(Ink.gray(0.80), lineWidth: 1))
+    }
+
+    /// «05:04 · 3 reproducciones · Salsa, Clásicos»
+    private func repeatedDetails(_ song: Song) -> String {
+        let tags = song.tags.filter { $0.id != Tag.recentID }.map(\.name).joined(separator: ", ")
+        return [song.durationText, song.playCount == 1 ? "1 reproducción" : "\(song.playCount) reproducciones", tags.isEmpty ? "sin etiquetas" : tags]
+            .joined(separator: " · ")
+    }
+
+    private func confirmKeep(_ song: Song, in group: [Song]) {
+        let others = group.filter { $0.id != song.id }
+        let list = others.map { "«\($0.name)» (\($0.artistsJoined.isEmpty ? "sin artista" : $0.artistsJoined), \($0.durationText))" }.joined(separator: ", ")
+        model.confirm(title: "¿Conservar «\(song.name)» de \(song.artistsJoined.isEmpty ? "artista desconocido" : song.artistsJoined)?",
+                      message: "Se quita de la biblioteca: \(list). Su audio va a la Papelera, y sus playlists, etiquetas y reproducciones pasan a la que conservas.",
+                      confirm: others.count == 1 ? "Eliminar la otra" : "Eliminar las otras \(others.count)", destructive: true) {
+            model.keepSong(song, removing: others)
         }
     }
 

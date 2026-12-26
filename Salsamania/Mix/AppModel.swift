@@ -179,6 +179,8 @@ final class AppModel {
 
     /// Estilo de los títulos (mayúscula inicial y nombres propios) y canciones que no lo siguen.
     let titleStyle = TitleStyle()
+    /// Canciones repetidas en la biblioteca (Solución de problemas).
+    let duplicates = Duplicates()
     @ObservationIgnored private var titleRefreshScheduled = false
     /// Escucha de resultados de búsqueda sin descargarlos (panel de importar lista).
     let streamPreview = StreamPreview()
@@ -558,32 +560,58 @@ final class AppModel {
         if let song = library.song(id) { mixer.songUpdated(song) }
     }
 
-    func deleteSong(_ song: Song) {
+    /// Con `keptID`, sus playlists, etiquetas, reproducciones e historial pasan antes a esa otra canción.
+    /// Devuelve false si no se eliminó.
+    @discardableResult
+    func deleteSong(_ song: Song, mergingInto keptID: Int64? = nil) -> Bool {
         // Una canción cargada en un deck se saca antes; si está sonando no se puede eliminar.
         if let deck = mixer.deck(holding: song.id) {
             guard deck.canEject else {
                 showToast("No se puede eliminar una canción que está sonando", error: true)
-                return
+                return false
             }
             deck.eject()
         }
         do {
-            try db.deleteSong(id: song.id)
+            if let keptID { try db.mergeSong(id: song.id, into: keptID) } else { try db.deleteSong(id: song.id) }
+            // Otra canción puede usar el mismo vídeo: entonces el audio, la onda o la portada siguen haciendo falta.
+            let sameVideo = library.songs.filter { $0.id != song.id && $0.ytid == song.ytid }
             // El audio va a la Papelera: la carpeta de música se comparte con la app anterior.
-            if FileManager.default.fileExists(atPath: song.fileURL.path) {
+            if !sameVideo.contains(where: { $0.fileURL == song.fileURL }), FileManager.default.fileExists(atPath: song.fileURL.path) {
                 do {
                     try FileManager.default.trashItem(at: song.fileURL, resultingItemURL: nil)
                 } catch {
                     showToast("La canción se quitó de la biblioteca, pero su archivo no se pudo mover a la Papelera", error: true)
                 }
             }
-            try? FileManager.default.removeItem(at: Paths.peaks.appendingPathComponent("\(song.ytid).bin"))
-            CoverStore.shared.remove(ytid: song.ytid)
+            if sameVideo.isEmpty {
+                try? FileManager.default.removeItem(at: Paths.peaks.appendingPathComponent("\(song.ytid).bin"))
+                CoverStore.shared.remove(ytid: song.ytid)
+            }
             mixer.songDeleted(song.id)
             library.reload()
+            return true
         } catch {
             report(error)
+            return false
         }
+    }
+
+    // MARK: - Canciones repetidas
+
+    /// Grupos de repetidas que siguen en la biblioteca (la búsqueda va un momento por detrás de los cambios).
+    var duplicateGroups: [[Song]] {
+        duplicates.groups.map { $0.compactMap { library.song($0) } }.filter { $0.count > 1 }
+    }
+
+    /// Se queda con una canción y elimina sus repetidas.
+    func keepSong(_ kept: Song, removing others: [Song]) {
+        if others.contains(where: { song in mixer.deck(holding: song.id).map { !$0.canEject } ?? false }) {
+            showToast("No se puede eliminar una canción que está sonando", error: true)
+            return
+        }
+        for song in others { guard deleteSong(song, mergingInto: kept.id) else { return } }
+        showToast(others.count == 1 ? "Repetida eliminada" : "\(others.count) repetidas eliminadas")
     }
 
     // MARK: - Eliminar al salir del deck
@@ -663,6 +691,7 @@ final class AppModel {
             guard let self else { return }
             self.titleRefreshScheduled = false
             self.titleStyle.refresh(songs: self.library.songs)
+            self.duplicates.refresh(songs: self.library.songs)
         }
     }
 
