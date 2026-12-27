@@ -23,8 +23,8 @@ struct SeasonHat: View, Animatable {
     private var seat: (height: CGFloat, stretch: CGFloat) {
         switch season {
         case .christmas: return (0.30, 1)
-        case .newYear: return (0.385, 0.86)
         case .halloween: return (0.385, 0.88)
+        case .newYear: return (0, 1)
         }
     }
 
@@ -40,8 +40,9 @@ struct SeasonHat: View, Animatable {
             context.drawLayer { layer in
                 switch season {
                 case .christmas: Self.drawSanta(layer, sway: sway)
-                case .newYear: Self.drawParty(layer, sway: sway * 0.4)
                 case .halloween: Self.drawWitch(layer, sway: sway * 0.6)
+                // Sin gorro: `Season.hasHat`.
+                case .newYear: break
                 }
             }
         }
@@ -219,132 +220,6 @@ struct SeasonHat: View, Animatable {
                     tone: 0.72 - 0.30 * x - 0.42 * y + 0.10 * sin(angle * 9) + dice.roll(-0.14...0.14))
         }
         fur.draw(context)
-    }
-
-    // MARK: Año Nuevo
-
-    /// Cono de cartón metalizado azul con franjas y estrellas doradas, y espumillón en la base y en la punta.
-    private static func drawParty(_ base: GraphicsContext, sway: Double) {
-        var context = base
-        // Es rígido: se mece entero sobre la base.
-        context.rotate(by: .degrees(sway))
-        let shade = Color(hex: 0x050b2b), light = Color(hex: 0xb9ccff)
-        let apex = point(0, -0.49)
-
-        var cone = Path()
-        cone.move(to: point(-0.415, 0.02))
-        cone.addLine(to: apex)
-        cone.addLine(to: point(0.415, 0.02))
-        cone.addQuadCurve(to: point(-0.415, 0.02), control: point(0, 0.14))
-        cone.closeSubpath()
-
-        /// Punto de la superficie: `across` de −1 a 1 y `down` de 0 (punta) a 1 (base).
-        func surface(_ across: Double, _ down: Double) -> CGPoint {
-            point(0.415 * across * down, apex.y + 0.51 * down + 0.06 * down * (1 - across * across))
-        }
-        /// Franja luminosa u oscura que nace en la punta y se ensancha hacia la base.
-        func wedge(_ from: Double, _ to: Double) -> Path {
-            var path = Path()
-            path.move(to: apex)
-            path.addLine(to: surface(from, 1.1))
-            path.addLine(to: surface(to, 1.1))
-            path.closeSubpath()
-            return path
-        }
-        let gold = Gradient(stops: [
-            .init(color: Color(hex: 0xb97a10), location: 0), .init(color: Color(hex: 0xfff0a8), location: 0.27), .init(color: Color(hex: 0xf4bd2e), location: 0.48),
-            .init(color: Color(hex: 0xb8760c), location: 0.80), .init(color: Color(hex: 0x6e4304), location: 1),
-        ])
-
-        context.drawLayer { layer in
-            layer.clip(to: cone)
-            layer.fill(cone, with: .linearGradient(Gradient(colors: [Color(hex: 0x2b50cc), Color(hex: 0x3563ee), Color(hex: 0x2344b4), Color(hex: 0x14297a)]),
-                                                   startPoint: point(-0.41, 0), endPoint: point(0.41, 0)))
-            // Franjas doradas inclinadas que rodean el cono.
-            for down in [0.30, 0.60, 0.90] {
-                var stripe = Path()
-                for step in 0...20 {
-                    let across = -1.05 + 2.1 * Double(step) / 20
-                    let spot = surface(across, down - 0.09 * across)
-                    if step == 0 { stripe.move(to: spot) } else { stripe.addLine(to: spot) }
-                }
-                let half = 0.415 * down
-                soft(layer, stripe.offsetBy(dx: 0, dy: 0.012), shade.opacity(0.6), width: 0.055, blur: 0.010)
-                layer.stroke(stripe, with: .linearGradient(gold, startPoint: point(-half, 0), endPoint: point(half, 0)), lineWidth: 0.046)
-                layer.stroke(stripe.offsetBy(dx: 0, dy: -0.019), with: .color(Color(hex: 0xfff7d1, opacity: 0.7)), lineWidth: 0.005)
-            }
-            // Estrellas y puntos entre las franjas.
-            for (across, down, radius) in [(-0.22, 0.475, 0.036), (0.42, 0.42, 0.024), (-0.50, 0.77, 0.040), (0.10, 0.755, 0.046), (0.62, 0.69, 0.030)] {
-                layer.fill(star(surface(across, down), radius), with: .linearGradient(Gradient(colors: [Color(hex: 0xfffbe0), Color(hex: 0xf7c843)]),
-                                                                                      startPoint: point(0, surface(across, down).y - radius), endPoint: point(0, surface(across, down).y + radius)))
-            }
-            for (across, down) in [(0.14, 0.50), (-0.62, 0.56), (-0.20, 0.72), (0.40, 0.80), (0.38, 0.58), (-0.76, 0.86)] {
-                layer.fill(circle(surface(across, down), 0.010), with: .color(Color(hex: 0xe5edff, opacity: 0.9)))
-            }
-            // Brillo del cartón metalizado y sombra en los costados.
-            for (from, to, color, blur) in [(-0.62, -0.30, light.opacity(0.55), 0.020), (-0.20, -0.12, Color.white.opacity(0.30), 0.010),
-                                            (0.50, 1.20, shade.opacity(0.75), 0.035), (-1.20, -0.88, shade.opacity(0.45), 0.020)] as [(Double, Double, Color, CGFloat)] {
-                layer.drawLayer { inner in
-                    inner.addFilter(.blur(radius: blur))
-                    inner.fill(wedge(from, to), with: .color(color))
-                }
-            }
-            // Sombra que deja el espumillón.
-            soft(layer, curve(point(-0.44, -0.02), point(0.44, -0.02), point(-0.15, 0.04), point(0.15, 0.04)), shade.opacity(0.75), width: 0.05, blur: 0.022)
-        }
-        // Filo claro: separa el cono del fondo oscuro.
-        var rim = Path()
-        rim.move(to: point(-0.407, 0.01))
-        rim.addLine(to: apex)
-        context.stroke(rim, with: .color(light.opacity(0.6)), lineWidth: 0.007)
-
-        drawTinselBand(context)
-        drawTinselTop(context, at: point(0, -0.485))
-    }
-
-    private static func star(_ center: CGPoint, _ radius: CGFloat) -> Path {
-        var path = Path()
-        for index in 0..<10 {
-            let angle = Double(index) * .pi / 5 - .pi / 2, reach = index % 2 == 0 ? radius : radius * 0.45
-            let spot = point(center.x + cos(angle) * reach, center.y + sin(angle) * reach)
-            if index == 0 { path.move(to: spot) } else { path.addLine(to: spot) }
-        }
-        path.closeSubpath()
-        return path
-    }
-
-    private static let goldTinsel: [UInt32] = [0x7a4a05, 0xb87a10, 0xe0a21e, 0xf8c93e, 0xffe588, 0xfffbe3]
-
-    /// Espumillón dorado en la base, curvado porque rodea el disco.
-    private static func drawTinselBand(_ context: GraphicsContext) {
-        func spine(_ t: Double) -> CGPoint { point(-0.43 + 0.86 * t, 0.07 * (1 - pow(2 * t - 1, 2)) + 0.012) }
-        var base = Path()
-        base.move(to: spine(0))
-        for step in 1...20 { base.addLine(to: spine(Double(step) / 20)) }
-        context.stroke(base, with: .color(Color(hex: 0xa86c0c)), style: StrokeStyle(lineWidth: 0.075, lineCap: .round))
-        var dice = Dice(17), tinsel = Fur(tones: goldTinsel, width: 0.0075)
-        for _ in 0..<760 {
-            let t = dice.roll(0...1), across = dice.roll(-1...1), center = spine(t)
-            let outward = atan2(across + 0.1, (t - 0.5) * 1.6)
-            // Cada tira refleja la luz a su manera: el tono es muy desigual.
-            tinsel.add(from: point(center.x, center.y + across * 0.034), angle: outward + dice.roll(-0.8...0.8), length: dice.roll(0.025...0.055),
-                       bend: dice.roll(-0.4...0.4), tone: 0.55 - 0.25 * across - 0.2 * (t - 0.35) + dice.roll(-0.4...0.4))
-        }
-        tinsel.draw(context)
-    }
-
-    /// Penacho de tiras doradas y plateadas.
-    private static func drawTinselTop(_ context: GraphicsContext, at center: CGPoint) {
-        var dice = Dice(29)
-        for (tones, count) in [(goldTinsel, 150), ([0x8b9cc4, 0xc3cfe8, 0xffffff], 60)] as [([UInt32], Int)] {
-            var tinsel = Fur(tones: tones, width: 0.0085)
-            for _ in 0..<count {
-                let angle = dice.roll(0...(2 * .pi))
-                tinsel.add(from: center, angle: angle, length: dice.roll(0.050...0.115), bend: dice.roll(-0.35...0.35),
-                           tone: 0.6 - 0.2 * cos(angle) - 0.25 * sin(angle) + dice.roll(-0.35...0.35))
-            }
-            tinsel.draw(context)
-        }
     }
 
     // MARK: Halloween

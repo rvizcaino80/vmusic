@@ -124,7 +124,7 @@ struct ModernDeckView: View {
                                 mixer: model.mixer, color: color) }
         // El gorro va encima de la tarjeta y no dentro: sobresale del disco y del borde del deck.
         .overlayPreferenceValue(DiscBounds.self) { disc in
-            if let season = model.settings.season, let disc {
+            if let season = model.settings.season, season.hasHat, let disc {
                 GeometryReader { geo in
                     let frame = geo[disc]
                     DeckFadeOpacity(deck: deck) { SwingingHat(season: season, size: frame.width, swings: hatSwings).equatable() }

@@ -12,7 +12,7 @@ struct SeasonMoment: Equatable {
     let kind: Kind
 }
 
-/// Ambiente de temporada en el fondo de un deck, detrás del texto y la onda: nieve, destellos o niebla.
+/// Ambiente de temporada en el fondo de un deck, detrás del texto y la onda: nieve, destellos con fuegos artificiales o niebla.
 ///
 /// Lo anima Core Animation en su propio hilo, igual que el giro del disco: no carga la interfaz.
 struct SeasonAmbience: NSViewRepresentable {
@@ -43,7 +43,7 @@ final class SeasonAmbienceView: NSView {
     private var emitter: CAEmitterLayer?
     private var fog: [CALayer] = []
     private var fogWidth: CGFloat = 0
-    private var witchTimer: Timer?
+    private var visitTimer: Timer?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -55,11 +55,11 @@ final class SeasonAmbienceView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
 
-    deinit { witchTimer?.invalidate() }
+    deinit { visitTimer?.invalidate() }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        scheduleWitches(first: true)
+        scheduleVisits(first: true)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -79,7 +79,7 @@ final class SeasonAmbienceView: NSView {
         case .halloween: addFog()
         }
         needsLayout = true
-        scheduleWitches(first: true)
+        scheduleVisits(first: true)
     }
 
     override func layout() {
@@ -205,23 +205,140 @@ final class SeasonAmbienceView: NSView {
         fogWidth = width
     }
 
-    // MARK: Brujas
+    // MARK: Visitas
 
-    /// En Halloween pasan brujas volando de vez en cuando. Cada deck lleva su propio ritmo.
-    private func scheduleWitches(first: Bool = false) {
-        witchTimer?.invalidate()
-        witchTimer = nil
-        guard season == .halloween, window != nil else { return }
-        let timer = Timer(timeInterval: .random(in: first ? 3...10 : 15...40), repeats: false) { [weak self] _ in
+    /// De vez en cuando pasan brujas en Halloween y estallan fuegos artificiales en Año Nuevo. Cada deck lleva su propio ritmo.
+    private func scheduleVisits(first: Bool = false) {
+        visitTimer?.invalidate()
+        visitTimer = nil
+        guard window != nil else { return }
+        let wait: ClosedRange<Double>
+        switch season {
+        case .halloween: wait = first ? 3...10 : 15...40
+        case .newYear: wait = first ? 1...3 : 3.5...8
+        default: return
+        }
+        let timer = Timer(timeInterval: .random(in: wait), repeats: false) { [weak self] _ in
             guard let self else { return }
-            // Con la ventana tapada o minimizada no hace falta dibujarlas.
-            if self.window?.occlusionState.contains(.visible) == true { self.flyWitches() }
-            self.scheduleWitches()
+            // Con la ventana tapada o minimizada no hace falta dibujar nada.
+            if self.window?.occlusionState.contains(.visible) == true {
+                if self.season == .newYear { self.launchFireworks() } else { self.flyWitches() }
+            }
+            self.scheduleVisits()
         }
         // También mientras se arrastra o se abre un menú.
         RunLoop.main.add(timer, forMode: .common)
-        witchTimer = timer
+        visitTimer = timer
     }
+
+    // MARK: Fuegos artificiales
+
+    /// Colores de cada fuego: corona de fuera y corona del centro.
+    private static let fireworksOnDark: [(UInt32, UInt32)] = [
+        (0xfbbf24, 0xfff3c4), (0xf472b6, 0xfde68a), (0x22d3ee, 0xe0f7ff), (0xa78bfa, 0xf9a8d4), (0x4ade80, 0xfde68a), (0xfb7185, 0xffffff),
+    ]
+    private static let fireworksOnLight: [(UInt32, UInt32)] = [
+        (0xd97706, 0xdc2626), (0xdb2777, 0xd97706), (0x0891b2, 0x4f46e5), (0x7c3aed, 0xdb2777), (0x16a34a, 0xd97706), (0xe11d48, 0x7c3aed),
+    ]
+
+    /// Uno solo, o dos o tres seguidos, repartidos a lo ancho del deck.
+    func launchFireworks(count: Int = [1, 1, 2, 2, 3].randomElement()!) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let palette = (dark ? Self.fireworksOnDark : Self.fireworksOnLight).shuffled()
+        var delay = 0.0
+        // Cada uno en su franja, para que no se encimen.
+        for (slot, colors) in zip([0.2, 0.5, 0.8].shuffled().prefix(count), palette) {
+            let center = CGPoint(x: bounds.width * (slot + .random(in: -0.1...0.1)), y: bounds.height * .random(in: 0.55...0.75))
+            launchFirework(at: center, radius: min(bounds.height * 0.5, 120) * .random(in: 0.75...1.1), outer: colors.0, inner: colors.1, delay: delay)
+            delay += .random(in: 0.35...0.9)
+        }
+    }
+
+    /// Un cohete sube desde el borde inferior y estalla en dos coronas de chispas que caen mientras se apagan.
+    private func launchFirework(at center: CGPoint, radius: CGFloat, outer: UInt32, inner: UInt32, delay: Double) {
+        let start = CACurrentMediaTime() + delay, climb = 0.85, burst = start + climb * 0.92
+        // Todo cuelga de una sola capa, que se quita entera al terminar.
+        let firework = CALayer()
+        firework.frame = bounds
+        firework.opacity = dark ? 0.85 : 0.75
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { firework.removeFromSuperlayer() }
+        layer?.addSublayer(firework)
+
+        let ascent = CGMutablePath()
+        ascent.move(to: CGPoint(x: center.x + .random(in: -24...24), y: -14))
+        ascent.addQuadCurve(to: center, control: CGPoint(x: center.x, y: center.y * 0.5))
+        addSpark(to: firework, image: Self.streak(outer), size: CGSize(width: 26, height: 3.5), path: ascent, begin: start, duration: climb,
+                 timing: CAMediaTimingFunction(name: .easeOut), shrink: 0.4, fade: [(0, 1), (0.8, 0.9), (1, 0)])
+
+        // Fogonazo.
+        let flash = CALayer()
+        flash.contents = Self.flash(inner)
+        flash.bounds = CGRect(x: 0, y: 0, width: radius * 1.3, height: radius * 1.3)
+        flash.position = center
+        flash.opacity = 0
+        let swell = CABasicAnimation(keyPath: "transform.scale")
+        swell.fromValue = 0.2
+        swell.toValue = 1
+        let dim = CABasicAnimation(keyPath: "opacity")
+        dim.fromValue = 0.8
+        dim.toValue = 0
+        flash.add(timed([swell, dim], begin: burst, duration: 0.45), forKey: "flash")
+        firework.addSublayer(flash)
+
+        for (hex, count, reach, length) in [(outer, 32, 0.84...1.06, 34), (inner, 18, 0.35...0.68, 22)] as [(UInt32, Int, ClosedRange<CGFloat>, CGFloat)] {
+            let image = Self.streak(hex), turn = CGFloat.random(in: 0...1)
+            for index in 0..<count {
+                let angle = (CGFloat(index) + turn + .random(in: -0.2...0.2)) / CGFloat(count) * 2 * .pi
+                let distance = radius * .random(in: reach)
+                let away = CGPoint(x: center.x + cos(angle) * distance, y: center.y + sin(angle) * distance)
+                // Sale recta, el aire la frena y al final cae.
+                let path = CGMutablePath()
+                path.move(to: center)
+                path.addQuadCurve(to: CGPoint(x: away.x, y: away.y - radius * 0.26), control: away)
+                addSpark(to: firework, image: image, size: CGSize(width: length, height: 3.5), path: path, begin: burst, duration: .random(in: 1.4...1.9),
+                         timing: CAMediaTimingFunction(controlPoints: 0.12, 0.6, 0.4, 1), shrink: 0.3,
+                         fade: [(0, 1), (0.45, 0.95), (0.62, 0.45), (0.72, 0.8), (1, 0)])
+            }
+        }
+        CATransaction.commit()
+    }
+
+    /// Chispa con estela que recorre `path` orientada hacia donde va, y se acorta y se apaga por el camino.
+    private func addSpark(to parent: CALayer, image: CGImage?, size: CGSize, path: CGPath, begin: Double, duration: Double,
+                          timing: CAMediaTimingFunction, shrink: CGFloat, fade: [(time: Double, opacity: Double)]) {
+        let spark = CALayer()
+        spark.contents = image
+        spark.bounds = CGRect(origin: .zero, size: size)
+        // La cabeza va delante y la estela detrás.
+        spark.anchorPoint = CGPoint(x: 1, y: 0.5)
+        // Fuera de su momento no se ve.
+        spark.opacity = 0
+        let travel = CAKeyframeAnimation(keyPath: "position")
+        travel.path = path
+        travel.calculationMode = .paced
+        travel.rotationMode = .rotateAuto
+        travel.timingFunction = timing
+        let shorten = CABasicAnimation(keyPath: "bounds.size.width")
+        shorten.fromValue = size.width
+        shorten.toValue = size.width * shrink
+        let glow = CAKeyframeAnimation(keyPath: "opacity")
+        glow.values = fade.map(\.opacity)
+        glow.keyTimes = fade.map { NSNumber(value: $0.time) }
+        spark.add(timed([travel, shorten, glow], begin: begin, duration: duration), forKey: "spark")
+        parent.addSublayer(spark)
+    }
+
+    private func timed(_ animations: [CAAnimation], begin: Double, duration: Double) -> CAAnimationGroup {
+        let group = CAAnimationGroup()
+        group.animations = animations
+        group.beginTime = begin
+        group.duration = duration
+        return group
+    }
+
+    // MARK: Brujas
 
     /// Casi siempre una sola; a veces un grupo de dos o tres, de distintos tamaños y en la misma dirección.
     func flyWitches(count: Int = [1, 1, 1, 2, 2, 3].randomElement()!) {
@@ -379,6 +496,21 @@ final class SeasonAmbienceView: NSView {
     private static func glow(_ context: CGContext, _ color: CGColor, at center: CGPoint, radius: CGFloat, solid: CGFloat = 0) {
         let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [color, color.copy(alpha: 0)!] as CFArray, locations: [solid, 1])!
         context.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
+    }
+
+    /// Estela de una chispa: blanca en la cabeza, a la derecha, y de su color hacia la cola.
+    private static func streak(_ hex: UInt32) -> CGImage? {
+        image(64, 12) { context in
+            context.addPath(CGPath(roundedRect: CGRect(x: 0, y: 2, width: 64, height: 8), cornerWidth: 4, cornerHeight: 4, transform: nil))
+            context.clip()
+            let colors = [color(hex, 0), color(hex, 0.9), color(hex, 1), color(0xffffff, 1)] as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.6, 0.88, 1])!
+            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 64, y: 0), options: [])
+        }
+    }
+
+    private static func flash(_ hex: UInt32) -> CGImage? {
+        image(64, 64) { glow($0, color(hex, 0.9), at: CGPoint(x: 32, y: 32), radius: 32) }
     }
 
     private static let softDot = image(32, 32) { glow($0, color(0xffffff, 1), at: CGPoint(x: 16, y: 16), radius: 16, solid: 0.35) }

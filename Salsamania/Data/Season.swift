@@ -1,6 +1,6 @@
 import Foundation
 
-/// Temporadas del año. Solo cambian la parte gráfica: el gorro del CD, el fondo de los decks y alguna animación.
+/// Temporadas del año. Solo cambian la parte gráfica: el gorro del CD (salvo en Año Nuevo), el fondo de los decks y alguna animación.
 enum Season: String, CaseIterable, Identifiable {
     case christmas, newYear, halloween
 
@@ -13,6 +13,9 @@ enum Season: String, CaseIterable, Identifiable {
         case .halloween: return "Halloween"
         }
     }
+
+    /// Si los CD llevan gorro.
+    var hasHat: Bool { self != .newYear }
 
     /// Fechas de cada temporada, como mes × 100 + día.
     private func contains(_ day: Int) -> Bool {

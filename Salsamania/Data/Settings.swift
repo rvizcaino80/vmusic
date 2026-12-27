@@ -36,7 +36,7 @@ final class AppSettings {
     var modernIsDark: Bool { modernScheme != "light" }
     /// Temporada que se muestra: `Season.automatic` (según la fecha), `Season.off` o una fija.
     var seasonMode: String { didSet { defaults.set(seasonMode, forKey: "seasonMode") } }
-    /// Fondo animado y momentos especiales de la temporada. Sin esto queda solo el gorro.
+    /// Fondo animado y momentos especiales de la temporada. Sin esto queda solo el gorro, en las temporadas que lo llevan.
     var seasonAnimations: Bool { didSet { defaults.set(seasonAnimations, forKey: "seasonAnimations") } }
     /// Se actualiza al cambiar el día, para que la temporada cambie aunque la app siga abierta.
     private(set) var today = Date()

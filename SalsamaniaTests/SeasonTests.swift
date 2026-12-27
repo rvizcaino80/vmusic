@@ -28,6 +28,10 @@ final class SeasonTests: XCTestCase {
         XCTAssertNil(season(11, 1))
     }
 
+    func testHats() {
+        XCTAssertEqual(Season.allCases.filter(\.hasHat), [.christmas, .halloween])
+    }
+
     func testMode() {
         let christmas = date(2026, 12, 22), june = date(2026, 6, 10)
         XCTAssertEqual(Season.active(mode: Season.automatic, date: christmas, timeZone: zone), .christmas)
