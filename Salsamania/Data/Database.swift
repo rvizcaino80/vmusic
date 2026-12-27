@@ -98,6 +98,8 @@ final class Database {
         if !columns.contains("noCrossfadeIn") { try db.execute("ALTER TABLE Songs ADD COLUMN noCrossfadeIn INTEGER NOT NULL DEFAULT 0") }
         if !columns.contains("bpmManual") { try db.execute("ALTER TABLE Songs ADD COLUMN bpmManual INTEGER NOT NULL DEFAULT 0") }
         if !columns.contains("loudness") { try db.execute("ALTER TABLE Songs ADD COLUMN loudness REAL") }
+        if !columns.contains("partyStart") { try db.execute("ALTER TABLE Songs ADD COLUMN partyStart REAL") }
+        if !columns.contains("partyEnd") { try db.execute("ALTER TABLE Songs ADD COLUMN partyEnd REAL") }
     }
 
     // MARK: - Carga
@@ -130,7 +132,7 @@ final class Database {
                 bpm: r.double("bpm").flatMap { $0 > 0 ? $0 : nil }, musicalKey: r.string("musicalKey")?.nilIfEmpty,
                 noCrossfade: (r.int("noCrossfade") ?? 0) != 0, noCrossfadeIn: (r.int("noCrossfadeIn") ?? 0) != 0,
                 bpmManual: (r.int("bpmManual") ?? 0) != 0,
-                loudness: r.double("loudness"),
+                loudness: r.double("loudness"), partyStart: r.double("partyStart"), partyEnd: r.double("partyEnd"),
                 artists: artistsBySong[id] ?? [], tags: tagsBySong[id] ?? [])
         }
     }
@@ -285,12 +287,17 @@ final class Database {
     /// ya ajustadas a ese audio. Lo demás (nombre, artistas, etiquetas, reproducciones) no cambia.
     /// La sonoridad se borra: es otro audio y hay que volver a medirlo.
     func replaceSource(id: Int64, ytid: String, duration: Int, start: Double?, end: Double?) throws {
-        try db.execute("UPDATE Songs SET ytid = ?, duration = ?, duration_original = ?, start = ?, end = ?, loudness = NULL, updatedAt = ? WHERE id = ?",
+        try db.execute("UPDATE Songs SET ytid = ?, duration = ?, duration_original = ?, start = ?, end = ?, loudness = NULL, partyStart = NULL, partyEnd = NULL, updatedAt = ? WHERE id = ?",
                        [ytid, duration, Song.format(seconds: Double(duration)), start, end, SQLDate.string(), id])
     }
 
     func updateMarkers(id: Int64, start: Double?, end: Double?) throws {
         try db.execute("UPDATE Songs SET start = ?, end = ?, updatedAt = ? WHERE id = ?", [start, end, SQLDate.string(), id])
+    }
+
+    /// Fragmento de Hora Loca puesto a mano; nil para que lo vuelva a proponer la app.
+    func savePartyClip(id: Int64, start: Double?, end: Double?) throws {
+        try db.execute("UPDATE Songs SET partyStart = ?, partyEnd = ? WHERE id = ?", [start, end, id])
     }
 
     func saveSpeed(id: Int64, speed: Int) throws {

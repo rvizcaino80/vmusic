@@ -362,6 +362,7 @@ struct LibraryPanel: View {
                 .action("Ver portada") { model.coverSong = song },
                 .action("Info") { model.panel = .edit(song.id) },
                 .action("Editar marcas en la onda") { model.panel = .wave(song.id) },
+                .action("Fragmento de Hora Loca") { model.panel = .partyClip(song.id) },
                 .action("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([song.fileURL]) },
                 .action("Compartir", enabled: SharedSong(song: song) != nil) { model.shareSongCard(song) },
                 .divider,

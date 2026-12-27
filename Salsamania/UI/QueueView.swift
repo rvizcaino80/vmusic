@@ -243,7 +243,9 @@ private struct QueueRow: View {
                 if entry.auto {
                     Image(systemName: "infinity").foregroundStyle(Ink.fg.opacity(0.45)).tip("Añadida por la música continua")
                 }
-                if entry.ignoreMarks {
+                if entry.clip != nil {
+                    Image(systemName: "party.popper.fill").foregroundStyle(color).tip("Hora Loca: suena solo un fragmento")
+                } else if entry.ignoreMarks {
                     Image(systemName: "scissors.badge.ellipsis").foregroundStyle(Ink.fg.opacity(0.5)).tip("Suena completa, sin marcas")
                 }
                 if previewing {
@@ -254,7 +256,7 @@ private struct QueueRow: View {
             }
             .frame(width: QueueColumns.icons, alignment: .trailing)
             // Lo que va a sonar: con marcas de inicio y fin, salvo que la fila las ignore.
-            Text(entry.ignoreMarks ? entry.song.durationText : Song.format(seconds: SetBuilder.playSeconds(entry.song)))
+            Text(entry.clip.map { Song.format(seconds: $0.length) } ?? (entry.ignoreMarks ? entry.song.durationText : Song.format(seconds: SetBuilder.playSeconds(entry.song))))
                 .foregroundStyle(Ink.fg.opacity(0.6)).monospacedDigit()
                 .frame(width: QueueColumns.time, alignment: .trailing)
         }
@@ -310,6 +312,7 @@ private struct QueueRow: View {
             return [
                 .action("Ver portada") { model.coverSong = entry.song },
                 .action("Información de la canción") { model.panel = .edit(entry.song.id) },
+                .action("Fragmento de Hora Loca") { model.panel = .partyClip(entry.song.id) },
                 .action("Mostrar en la biblioteca") { model.revealInLibrary(entry.song) },
                 .action("Compartir", enabled: SharedSong(song: entry.song) != nil) { model.shareSongCard(entry.song) },
                 .divider,
@@ -342,7 +345,7 @@ private struct QueueRow: View {
         } else {
             model.mixer.select(entry.id)
         }
-        let work = DispatchWorkItem { model.audio.preview.start(song: entry.song, source: "queue-\(entry.id)") }
+        let work = DispatchWorkItem { model.audio.preview.start(song: entry.song, source: "queue-\(entry.id)", from: entry.clip?.start) }
         holdTimer = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }

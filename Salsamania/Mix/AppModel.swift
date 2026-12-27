@@ -6,6 +6,8 @@ enum Panel: Hashable {
     case library, download, addMP3, history, playlists, artists, tags, settings, problems, effects, automations, lyrics
     case edit(Int64)
     case wave(Int64)
+    /// Fragmento de una canción para la Hora Loca.
+    case partyClip(Int64)
     /// Edición de varias canciones a la vez.
     case batch([Int64])
     /// Revisión y descarga de una playlist de YouTube (identificador de la lista).
@@ -16,7 +18,7 @@ enum Panel: Hashable {
     /// Paneles que se abren desde otro sitio para editar algo concreto.
     var isDetail: Bool {
         switch self {
-        case .edit, .wave, .batch: return true
+        case .edit, .wave, .partyClip, .batch: return true
         default: return false
         }
     }
@@ -24,7 +26,7 @@ enum Panel: Hashable {
     /// Los paneles anchos ocupan casi toda la ventana.
     var isWide: Bool {
         switch self {
-        case .library, .history, .wave, .downloadPlaylist, .importList: return true
+        case .library, .history, .wave, .partyClip, .downloadPlaylist, .importList: return true
         default: return false
         }
     }
@@ -192,6 +194,8 @@ final class AppModel {
     var libraryReveal: Int64?
     /// Música continua: ajustes y tanda en curso.
     let continuous = ContinuousPlay()
+    /// Hora Loca: ajustes y preparación.
+    let party = PartyHour()
     @ObservationIgnored private var refillScheduled = false
     /// Canciones que ya sonaron desde que se abrió la app, en orden (la más reciente al final).
     private(set) var sessionPlays: [SessionPlay] = []
@@ -822,6 +826,7 @@ final class AppModel {
                 confirm: "Empezar Autosesión", destructive: true) { [weak self] in
             guard let self else { return }
             self.audio.preview.stop()
+            self.party.cancel()
             self.mixer.reset()
             self.sessionPlays = []
             self.sessionStart = nil
@@ -838,6 +843,80 @@ final class AppModel {
             self.mixer.playNow(songs, auto: true)
             self.showToast("Autosesión: ambiente «\(ambience.name)»")
             self.closePanelAfterAdding()
+        }
+    }
+
+    // MARK: - Hora Loca
+
+    /// Canciones que la Hora Loca puede usar de un ambiente.
+    func partySongs(of ambience: Ambience) -> [Song] {
+        let weights = weights(of: ambience)
+        return library.songs.filter { song in
+            !ambience.excludes(song.id) && !library.missingFiles.contains(song.id) && song.tags.contains { (weights[$0.id] ?? 0) > 0 }
+                && fits(song, exclusive: ambience.exclusive, weights: weights)
+        }
+    }
+
+    private func partyRate(_ song: Song) -> Double { min(1.8, max(0.5, 1 + Double(song.speed + settings.baseSpeed) / 100)) }
+
+    /// Elige las canciones, busca sus fragmentos y los pone detrás de lo que suena, sin cortarlo. La cola sigue después.
+    func startParty() {
+        guard !party.preparing, !mixer.isPartyActive else { return }
+        let ambience = party.ambience(in: continuous)
+        let options = party.options
+        let inUse = Set(audio.decks.compactMap { $0.song?.id }).union(mixer.queue.map(\.song.id))
+        let songs = PartyMix.choose(from: partySongs(of: ambience).filter { !inUse.contains($0.id) }.shuffled(),
+                                    played: Set(sessionPlays.map(\.songID)), options: options, rate: partyRate)
+        guard !songs.isEmpty else {
+            showToast("El ambiente «\(ambience.name)» no tiene canciones disponibles para la Hora Loca", error: true)
+            return
+        }
+        showToast("Preparando la Hora Loca…")
+        party.prepare(songs) { [weak self] found in
+            guard let self else { return }
+            // Mientras se preparaba pudo eliminarse o empezar a sonar alguna.
+            let sounding = Set(self.audio.decks.filter { $0.status.isSounding }.compactMap { $0.song?.id })
+            var entries = found.compactMap { item -> QueueEntry? in
+                guard let song = self.library.song(item.song.id), !sounding.contains(song.id) else { return nil }
+                var clip = item.clip
+                clip.fade = Double(options.fade)
+                return QueueEntry(song: song, clip: clip)
+            }
+            guard !entries.isEmpty else {
+                self.showToast("No se pudo preparar la Hora Loca: no se pudo leer ninguna canción", error: true)
+                return
+            }
+            // La última sale con la mezcla normal, hacia la cola de siempre.
+            entries[entries.count - 1].clip?.fade = nil
+            let seconds = entries.reduce(0.0) {
+                $0 + PartyMix.airtime(length: $1.clip?.length ?? 0, rate: self.partyRate($1.song), fade: Double(options.fade))
+            }
+            let waits = self.mixer.isAnySounding
+            self.mixer.insertParty(entries)
+            let count = entries.count == 1 ? "1 canción" : "\(entries.count) canciones"
+            self.showToast("Hora Loca: \(count), \(SetBuilder.describe(seconds: seconds))" + (waits ? ". Entra al terminar la actual; con «Mezclar», ya" : ""))
+        }
+    }
+
+    func endParty() {
+        mixer.endParty()
+        showToast("Hora Loca terminada: sigue la cola")
+    }
+
+    /// Guarda el fragmento puesto a mano (nil: vuelve el que propone la app) y lo aplica a lo que aún no ha sonado.
+    func savePartyClip(songID: Int64, manual: SongClip?, suggested: SongClip) {
+        do {
+            try db.savePartyClip(id: songID, start: manual?.start, end: manual?.end)
+            library.patch(songID) {
+                $0.partyStart = manual?.start
+                $0.partyEnd = manual?.end
+            }
+            if let updated = library.song(songID) { mixer.songUpdated(updated) }
+            let clip = manual ?? suggested
+            mixer.updateClips(of: songID, start: clip.start, end: clip.end)
+            closeDetail()
+        } catch {
+            report(error)
         }
     }
 
@@ -865,6 +944,7 @@ final class AppModel {
                 confirm: "Nueva sesión", destructive: true) { [weak self] in
             guard let self else { return }
             self.audio.preview.stop()
+            self.party.cancel()
             self.mixer.reset()
             self.continuous.run = ContinuousMix.Run()
             self.sessionPlays = []

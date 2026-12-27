@@ -6,6 +6,14 @@ struct QueueEntry: Identifiable, Hashable {
     var ignoreMarks = false
     /// La añadió la música continua, no el usuario.
     var auto = false
+    /// Fragmento que suena si la fila es de una Hora Loca (nil en las demás).
+    var clip: SongClip?
+
+    /// Segundos del archivo que van a sonar.
+    var playSeconds: Double {
+        if let clip { return clip.length }
+        return ignoreMarks ? Double(song.duration) : SetBuilder.playSeconds(song)
+    }
 }
 
 enum AddMode { case prepend, append, random }
@@ -107,7 +115,9 @@ final class Mixer {
             deck.nextStartsWithoutCrossfade = { [weak self, weak deck] in
                 // Con la pausa automática no entra ninguna canción: la que suena termina como siempre.
                 guard let self, let deck, !self.autopause else { return false }
-                return self.other(than: deck).song?.noCrossfadeIn == true
+                // Un fragmento de Hora Loca entra a mitad de canción: la marca de su arranque no cuenta.
+                let next = self.other(than: deck)
+                return next.clip == nil && next.song?.noCrossfadeIn == true
             }
             deck.onLoadFailed = { [weak self] song in
                 // El deck quedó vacío: se rellena con la siguiente de la cola.
@@ -190,7 +200,7 @@ final class Mixer {
         selection.remove(entry.id)
         // La cola avanzó: lo guardado para deshacer ya no corresponde.
         clearUndo()
-        deck.load(entry.song, ignoreMarks: entry.ignoreMarks)
+        deck.load(entry.song, ignoreMarks: entry.ignoreMarks, clip: entry.clip)
     }
 
     private func startOther(than deck: Deck) {
@@ -285,6 +295,61 @@ final class Mixer {
         }
         persist()
         onNowPlayingChanged?()
+    }
+
+    // MARK: - Hora Loca
+
+    /// Hay fragmentos de Hora Loca sonando o por sonar.
+    var isPartyActive: Bool { audio.decks.contains { $0.clip != nil } || queue.contains { $0.clip != nil } }
+
+    /// Fragmentos que aún no han empezado, en orden.
+    var upcomingParty: [QueueEntry] {
+        let waiting = audio.decks.compactMap { deck -> QueueEntry? in
+            guard !deck.status.isSounding, let song = deck.song, let clip = deck.clip else { return nil }
+            return QueueEntry(song: song, clip: clip)
+        }
+        return waiting + queue.filter { $0.clip != nil }
+    }
+
+    /// Pone la Hora Loca justo después de lo que suena, sin cortarlo. La canción que esperaba en el otro deck
+    /// vuelve a la cola, detrás de los fragmentos. Si no suena nada, arranca en cuanto carga el primero.
+    func insertParty(_ entries: [QueueEntry]) {
+        guard !entries.isEmpty else { return }
+        // Primero la que iba a sonar antes.
+        let idle = audio.decks.filter { !$0.status.isSounding }
+        let ordered = idle.filter { $0 === upNextDeck } + idle.filter { $0 !== upNextDeck }
+        let waiting = ordered.compactMap { $0.takeSong(evenLoading: true) }
+            .map { QueueEntry(song: $0.song, ignoreMarks: $0.ignoreMarks, clip: $0.clip) }
+        autopause = false
+        startWhenLoaded = !isAnySounding
+        if startWhenLoaded { isFirstPlay = false }
+        clearUndo()
+        queue = entries + waiting + queue
+        loadPlayers()
+        onNowPlayingChanged?()
+    }
+
+    /// Quita los fragmentos que no han empezado. El que suena termina y sigue la cola de siempre.
+    func endParty() {
+        clearUndo()
+        queue.removeAll { $0.clip != nil }
+        selection.formIntersection(queue.map(\.id))
+        for deck in audio.decks where deck.clip != nil { _ = deck.takeSong(evenLoading: true) }
+        loadPlayers()
+        persist()
+        onNowPlayingChanged?()
+    }
+
+    /// Cambia el tramo de una canción en los fragmentos que aún no han empezado. La duración de la mezcla se conserva.
+    func updateClips(of songID: Int64, start: Double, end: Double) {
+        func moved(_ clip: SongClip) -> SongClip { SongClip(start: start, end: end, fade: clip.fade) }
+        for i in queue.indices where queue[i].song.id == songID {
+            if let clip = queue[i].clip { queue[i].clip = moved(clip) }
+        }
+        for deck in audio.decks where deck.song?.id == songID {
+            if let clip = deck.clip { deck.updateClip(moved(clip)) }
+        }
+        persist()
     }
 
     // MARK: - Transporte
@@ -516,10 +581,15 @@ final class Mixer {
         guard !restoring else { return }
         var items: [[String: Any]] = []
         for deck in audio.decks {
-            if let song = deck.song { items.append(["id": Int(song.id), "full": false]) }
+            if let song = deck.song { items.append(Self.saved(["id": Int(song.id), "full": false], clip: deck.clip)) }
         }
-        items += queue.map { ["id": Int($0.song.id), "full": $0.ignoreMarks, "auto": $0.auto] }
+        items += queue.map { Self.saved(["id": Int($0.song.id), "full": $0.ignoreMarks, "auto": $0.auto], clip: $0.clip) }
         UserDefaults.standard.set(items, forKey: Self.savedKey)
+    }
+
+    private static func saved(_ item: [String: Any], clip: SongClip?) -> [String: Any] {
+        guard let clip else { return item }
+        return item.merging(["clip": clip.saved]) { $1 }
     }
 
     /// Recupera la cola de la sesión anterior. Las dos primeras canciones vuelven a los decks.
@@ -527,7 +597,8 @@ final class Mixer {
         guard queue.isEmpty, let items = UserDefaults.standard.array(forKey: Self.savedKey) as? [[String: Any]] else { return 0 }
         let entries: [QueueEntry] = items.compactMap { item in
             guard let id = item["id"] as? Int, let song = lookup(Int64(id)) else { return nil }
-            return QueueEntry(song: song, ignoreMarks: item["full"] as? Bool ?? false, auto: item["auto"] as? Bool ?? false)
+            return QueueEntry(song: song, ignoreMarks: item["full"] as? Bool ?? false, auto: item["auto"] as? Bool ?? false,
+                              clip: (item["clip"] as? [Double]).flatMap(SongClip.init(saved:)))
         }
         guard !entries.isEmpty else { return 0 }
         restoring = true
@@ -543,16 +614,16 @@ final class Mixer {
         let entry = queue.remove(at: i)
         selection.remove(entry.id)
         if let previous = deck.takeSong() {
-            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks), at: min(i, queue.count))
+            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks, clip: previous.clip), at: min(i, queue.count))
         }
-        deck.load(entry.song, ignoreMarks: entry.ignoreMarks)
+        deck.load(entry.song, ignoreMarks: entry.ignoreMarks, clip: entry.clip)
     }
 
     /// Carga una canción de la biblioteca en un deck. Si estaba ocupado, la anterior va al inicio de la cola.
     func load(_ song: Song, into deck: Deck) {
         guard !deck.status.isSounding, deck.status != .loading else { return }
         if let previous = deck.takeSong() {
-            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks), at: 0)
+            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks, clip: previous.clip), at: 0)
         }
         deck.load(song)
     }
@@ -573,9 +644,9 @@ final class Mixer {
         let entry = queue.remove(at: i)
         selection.remove(id)
         if let previous = deck.takeSong() {
-            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks), at: previousFirst ? 0 : min(i, queue.count))
+            queue.insert(QueueEntry(song: previous.song, ignoreMarks: previous.ignoreMarks, clip: previous.clip), at: previousFirst ? 0 : min(i, queue.count))
         }
-        deck.load(entry.song, ignoreMarks: entry.ignoreMarks)
+        deck.load(entry.song, ignoreMarks: entry.ignoreMarks, clip: entry.clip)
     }
 
     /// Primer deck disponible para cargar: el primero vacío; si no hay, el primero que no esté sonando ni cargando.
@@ -601,7 +672,7 @@ final class Mixer {
     /// Hora estimada en que termina toda la cola.
     var estimatedEnd: Date? {
         guard !queue.isEmpty else { return nil }
-        let total = queue.reduce(0.0) { $0 + Double($1.song.duration) } + deckA.remaining + deckB.remaining
+        let total = queue.reduce(0.0) { $0 + ($1.clip?.length ?? Double($1.song.duration)) } + deckA.remaining + deckB.remaining
         return Date().addingTimeInterval(total)
     }
 

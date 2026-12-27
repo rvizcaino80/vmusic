@@ -30,6 +30,8 @@ final class WaveEditor {
         /// Termina con el crossfade de Ajustes (las canciones, salvo las marcadas para terminar sin él).
         var fadesOut = false
         var isSong = false
+        /// Mezcla propia de este audio (fragmentos de Hora Loca). Sin ella, la de Ajustes.
+        var fade: Double?
         /// Picos ya calculados y en caché (canciones). Sin ellos, salen de la onda en detalle.
         var peaks: (() -> [Float])?
 
@@ -251,7 +253,7 @@ final class WaveEditor {
 
     /// Fundido con el que un deck termina esta canción: el de Ajustes, o ninguno si termina sin crossfade.
     /// Los efectos no se funden: terminan en su marca de fin.
-    var crossfade: Double { source?.fadesOut == true ? max(0, settings?.crossfaderTime ?? 0) : 0 }
+    var crossfade: Double { source?.fadesOut == true ? max(0, source?.fade ?? settings?.crossfaderTime ?? 0) : 0 }
 
     private func runTest(_ kind: Test) {
         guard let source, let preview else { return }

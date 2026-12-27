@@ -43,6 +43,9 @@ struct Song: Identifiable, Hashable {
     var bpmManual = false
     /// Sonoridad medida en LUFS (nil si aún no se ha medido). Con ella el deck nivela el volumen.
     var loudness: Double?
+    /// Fragmento de Hora Loca puesto a mano (nil: lo propone la app).
+    var partyStart: Double?
+    var partyEnd: Double?
     var artists: [Artist] = []
     var tags: [Tag] = []
 
@@ -88,6 +91,30 @@ struct Song: Identifiable, Hashable {
     static func format(seconds: Double) -> String {
         let s = wholeSeconds(seconds)
         return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+}
+
+/// Tramo de una canción que suena en la Hora Loca, en segundos del archivo.
+struct SongClip: Hashable {
+    var start: Double
+    var end: Double
+    /// Duración de la mezcla con que termina (nil: la de Ajustes).
+    var fade: Double?
+
+    var length: Double { max(0, end - start) }
+
+    init(start: Double, end: Double, fade: Double? = nil) {
+        self.start = start
+        self.end = end
+        self.fade = fade
+    }
+
+    /// Forma en que se guarda con la cola: inicio, fin y, si la tiene, la mezcla.
+    var saved: [Double] { [start, end] + (fade.map { [$0] } ?? []) }
+
+    init?(saved: [Double]) {
+        guard saved.count >= 2, saved[0] >= 0, saved[1] > saved[0] else { return nil }
+        self.init(start: saved[0], end: saved[1], fade: saved.count > 2 ? saved[2] : nil)
     }
 }
 

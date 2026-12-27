@@ -506,6 +506,16 @@ struct ModernMixBar: View {
                         }
                     }
                     Divider()
+                    if model.mixer.isPartyActive {
+                        Button("Terminar Hora Loca") { model.endParty() }
+                    } else {
+                        Button(model.party.preparing ? "Preparando Hora Loca…" : "Empezar Hora Loca") { model.startParty() }.disabled(model.party.preparing)
+                    }
+                    Button("Ajustes de Hora Loca") {
+                        UserDefaults.standard.set("party", forKey: "automations.group")
+                        model.panel = .automations
+                    }
+                    Divider()
                     Button("Editar ambientes") {
                         UserDefaults.standard.set("continuous", forKey: "automations.group")
                         model.panel = .automations

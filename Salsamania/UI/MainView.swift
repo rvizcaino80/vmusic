@@ -186,6 +186,7 @@ struct PanelContainer: View {
             case .downloadPlaylist(let list): PlaylistDownloadPanel(listID: list).id(list)
             case .importList: ImportListPanel()
             case .wave(let id): WavePanel(songID: id).id(id)
+            case .partyClip(let id): PartyClipPanel(songID: id).id(id)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

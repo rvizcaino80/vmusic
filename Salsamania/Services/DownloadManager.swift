@@ -505,6 +505,8 @@ final class DownloadManager {
             $0.start = start
             $0.end = end
             $0.loudness = nil
+            $0.partyStart = nil
+            $0.partyEnd = nil
         }
         if let updated = model.library.song(song.id) {
             await Tools.writeID3(updated)

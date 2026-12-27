@@ -77,6 +77,8 @@ final class Deck {
     @ObservationIgnored private var loadToken = 0
     @ObservationIgnored private var countedPlay = false
     @ObservationIgnored private var ignoreMarks = false
+    /// Fragmento de Hora Loca con que se cargó la canción (nil si suena como siempre). Manda sobre las marcas.
+    private(set) var clip: SongClip? { didSet { positionChanged() } }
     @ObservationIgnored private var fadeStartSec: Double?
     @ObservationIgnored private var fadeEndAt: Double = 0
     @ObservationIgnored private var fadeLength: Double = 1
@@ -110,14 +112,18 @@ final class Deck {
 
     // MARK: - Marcas
 
-    var startMark: Double { ignoreMarks ? 0 : min(song?.start ?? 0, max(0, duration - 0.01)) }
+    var startMark: Double {
+        if let clip { return min(clip.start, max(0, duration - 0.01)) }
+        return ignoreMarks ? 0 : min(song?.start ?? 0, max(0, duration - 0.01))
+    }
 
     var hasManualEnd: Bool {
+        if let clip { return clip.end < duration - 0.25 }
         guard !ignoreMarks, let end = song?.end else { return false }
         return end > 0 && end < duration - 0.25
     }
 
-    var endMark: Double { hasManualEnd ? (song?.end ?? duration) : duration }
+    var endMark: Double { hasManualEnd ? (clip?.end ?? song?.end ?? duration) : duration }
 
     /// Velocidad propia de la canción (ajuste guardado más la velocidad base), sin la sincronía de mezcla.
     var naturalRate: Double { min(1.8, max(0.5, 1 + Double(speedAdded + settings.baseSpeed) / 100)) }
@@ -174,12 +180,13 @@ final class Deck {
 
     // MARK: - Carga
 
-    func load(_ song: Song, ignoreMarks: Bool = false) {
+    func load(_ song: Song, ignoreMarks: Bool = false, clip: SongClip? = nil) {
         unload(notify: false)
         loadToken += 1
         let token = loadToken
         self.song = song
         self.ignoreMarks = ignoreMarks
+        self.clip = clip
         speedAdded = song.speed
         status = .loading
         loadError = nil
@@ -249,6 +256,7 @@ final class Deck {
         timePitch.reset()
         file = nil
         song = nil
+        clip = nil
         peaks = []
         cover = nil
         position = 0
@@ -273,9 +281,10 @@ final class Deck {
     }
 
     /// Quita la canción sin avisar, para intercambios manuales.
-    func takeSong() -> (song: Song, ignoreMarks: Bool)? {
-        guard let song, status.isLoadedIdle else { return nil }
-        let result = (song, ignoreMarks)
+    /// Con `evenLoading` también vale una canción que aún se está cargando.
+    func takeSong(evenLoading: Bool = false) -> (song: Song, ignoreMarks: Bool, clip: SongClip?)? {
+        guard let song, status.isLoadedIdle || (evenLoading && status == .loading) else { return nil }
+        let result = (song, ignoreMarks, clip)
         unload(notify: false)
         return result
     }
@@ -388,10 +397,20 @@ final class Deck {
     /// Empieza ya el mismo crossfade que haría al llegar al final, con la duración configurada.
     func fadeNow() {
         guard status == .playing else { return }
-        fadeLength = max(0.1, settings.crossfaderTime)
+        fadeLength = max(0.1, configuredFade)
         fadeEndAt = min(endMark, position + fadeLength * rate)
         status = .fading
         onFading?()
+    }
+
+    /// Cambia el fragmento de la canción cargada, si todavía no ha empezado a sonar.
+    func updateClip(_ updated: SongClip) {
+        guard clip != nil, status == .ready || status == .loading else { return }
+        clip = updated
+        if status == .ready {
+            heldFrame = frame(for: startMark)
+            position = startMark
+        }
     }
 
     func refreshCover() {
@@ -463,7 +482,7 @@ final class Deck {
         cover = CoverStore.shared.thumbnail(ytid: merged.ytid)
         // Si el volumen se mide mientras la canción suena, no se cambia a mitad: se aplicará la próxima vez.
         if !status.isSounding { applyLevel() }
-        if !status.isSounding && status != .loading && !ignoreMarks && status == .ready {
+        if !status.isSounding && status != .loading && (!ignoreMarks || clip != nil) && status == .ready {
             heldFrame = frame(for: startMark)
             position = startMark
         }
@@ -471,10 +490,14 @@ final class Deck {
 
     /// La canción cargada llega a su final sin mezclarse: porque está marcada para terminar sin crossfade
     /// o porque la que entra está marcada para arrancar sin él.
-    var endsWithoutCrossfade: Bool { song?.noCrossfade == true || nextStartsWithoutCrossfade?() == true }
+    /// Un fragmento de Hora Loca termina a mitad de canción: su propia marca no cuenta.
+    var endsWithoutCrossfade: Bool { (clip == nil && song?.noCrossfade == true) || nextStartsWithoutCrossfade?() == true }
+
+    /// Duración de la mezcla: la del fragmento de Hora Loca o, si no tiene, la de Ajustes.
+    private var configuredFade: Double { clip?.fade ?? settings.crossfaderTime }
 
     /// Duración del crossfade con que termina la canción cargada: la de Ajustes, o 0 si termina sin crossfade.
-    var crossfadeLength: Double { endsWithoutCrossfade ? 0 : settings.crossfaderTime }
+    var crossfadeLength: Double { endsWithoutCrossfade ? 0 : configuredFade }
 
     /// Avance del crossfade de salida (0…1) mientras este deck se está apagando; nil si no está mezclando.
     var fadeProgress: Double? {
