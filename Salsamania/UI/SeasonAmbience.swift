@@ -233,7 +233,7 @@ final class SeasonAmbienceView: NSView {
 
     // MARK: Fuegos artificiales
 
-    /// Colores de cada fuego: corona de fuera y corona del centro.
+    /// Colores de cada fuego: esfera de fuera y esfera del centro.
     private static let fireworksOnDark: [(UInt32, UInt32)] = [
         (0xfbbf24, 0xfff3c4), (0xf472b6, 0xfde68a), (0x22d3ee, 0xe0f7ff), (0xa78bfa, 0xf9a8d4), (0x4ade80, 0xfde68a), (0xfb7185, 0xffffff),
     ]
@@ -254,9 +254,9 @@ final class SeasonAmbienceView: NSView {
         }
     }
 
-    /// Un cohete sube desde el borde inferior y estalla en dos coronas de chispas que caen mientras se apagan.
+    /// Un cohete sube desde el borde inferior y estalla en dos esferas de chispas que caen mientras se apagan.
     private func launchFirework(at center: CGPoint, radius: CGFloat, outer: UInt32, inner: UInt32, delay: Double) {
-        let start = CACurrentMediaTime() + delay, climb = 0.85, burst = start + climb * 0.92
+        let start = CACurrentMediaTime() + delay, climb = 0.95, burst = start + climb
         // Todo cuelga de una sola capa, que se quita entera al terminar.
         let firework = CALayer()
         firework.frame = bounds
@@ -266,11 +266,12 @@ final class SeasonAmbienceView: NSView {
         CATransaction.setCompletionBlock { firework.removeFromSuperlayer() }
         layer?.addSublayer(firework)
 
-        let ascent = CGMutablePath()
-        ascent.move(to: CGPoint(x: center.x + .random(in: -24...24), y: -14))
-        ascent.addQuadCurve(to: center, control: CGPoint(x: center.x, y: center.y * 0.5))
-        addSpark(to: firework, image: Self.streak(outer), size: CGSize(width: 26, height: 3.5), path: ascent, begin: start, duration: climb,
-                 timing: CAMediaTimingFunction(name: .easeOut), shrink: 0.4, fade: [(0, 1), (0.8, 0.9), (1, 0)])
+        // Sube cada vez más despacio y estalla antes de detenerse.
+        let ground = CGPoint(x: center.x + .random(in: -24...24), y: -14)
+        addSpark(to: firework, image: Self.streak(outer), begin: start, duration: climb, trail: 0.09, fade: [(0, 1), (0.9, 1), (1, 0)]) { time in
+            let t = time / climb, climbed = 1.7 * t - 0.7 * t * t
+            return CGPoint(x: ground.x + (center.x - ground.x) * t, y: ground.y + (center.y - ground.y) * climbed)
+        }
 
         // Fogonazo.
         let flash = CALayer()
@@ -287,46 +288,60 @@ final class SeasonAmbienceView: NSView {
         flash.add(timed([swell, dim], begin: burst, duration: 0.45), forKey: "flash")
         firework.addSublayer(flash)
 
-        for (hex, count, reach, length) in [(outer, 32, 0.84...1.06, 34), (inner, 18, 0.35...0.68, 22)] as [(UInt32, Int, ClosedRange<CGFloat>, CGFloat)] {
-            let image = Self.streak(hex), turn = CGFloat.random(in: 0...1)
+        for (hex, count, reach) in [(outer, 46, radius), (inner, 16, radius * 0.5)] as [(UInt32, Int, CGFloat)] {
+            let image = Self.streak(hex), turn = Double.random(in: 0...(2 * .pi))
             for index in 0..<count {
-                let angle = (CGFloat(index) + turn + .random(in: -0.2...0.2)) / CGFloat(count) * 2 * .pi
-                let distance = radius * .random(in: reach)
-                let away = CGPoint(x: center.x + cos(angle) * distance, y: center.y + sin(angle) * distance)
-                // Sale recta, el aire la frena y al final cae.
-                let path = CGMutablePath()
-                path.move(to: center)
-                path.addQuadCurve(to: CGPoint(x: away.x, y: away.y - radius * 0.26), control: away)
-                addSpark(to: firework, image: image, size: CGSize(width: length, height: 3.5), path: path, begin: burst, duration: .random(in: 1.4...1.9),
-                         timing: CAMediaTimingFunction(controlPoints: 0.12, 0.6, 0.4, 1), shrink: 0.3,
-                         fade: [(0, 1), (0.45, 0.95), (0.62, 0.45), (0.72, 0.8), (1, 0)])
+                // Repartidas por una esfera vista de frente: unas salen de lado y otras hacia quien mira, que apenas se apartan del centro.
+                let depth = 1 - 2 * (Double(index) + 0.5) / Double(count), angle = turn + Double(index) * 2.39996 + .random(in: -0.12...0.12)
+                let distance = reach * (1 - depth * depth).squareRoot() * .random(in: 0.9...1.08)
+                let glowing = Double.random(in: 0.35...0.6)
+                addSpark(to: firework, image: image, begin: burst, duration: .random(in: 1.4...2.3), trail: 0.2, fade: [(0, 1), (glowing, 0.85), (1, 0)]) { time in
+                    // Sale disparada, el aire la frena y el peso la va haciendo caer.
+                    let drag = 2.8, spent = 1 - exp(-drag * time), fall = 0.55 * radius * (time - spent / drag)
+                    return CGPoint(x: center.x + cos(angle) * distance * spent, y: center.y + sin(angle) * distance * spent - fall)
+                }
             }
         }
         CATransaction.commit()
     }
 
-    /// Chispa con estela que recorre `path` orientada hacia donde va, y se acorta y se apaga por el camino.
-    private func addSpark(to parent: CALayer, image: CGImage?, size: CGSize, path: CGPath, begin: Double, duration: Double,
-                          timing: CAMediaTimingFunction, shrink: CGFloat, fade: [(time: Double, opacity: Double)]) {
+    /// Chispa que sigue `position` (segundos desde que nace). La estela une dónde está con dónde estaba `trail` segundos antes:
+    /// se alarga con la velocidad y, si la chispa casi se detiene, queda en un punto.
+    private func addSpark(to parent: CALayer, image: CGImage?, begin: Double, duration: Double, trail: Double,
+                          fade: [(time: Double, opacity: Double)], position: (Double) -> CGPoint) {
+        let thickness: CGFloat = 3, steps = 24
+        var times: [NSNumber] = [], places: [CGPoint] = [], lengths: [CGFloat] = [], angles: [CGFloat] = []
+        for step in 0...steps {
+            // Más muestras al principio, cuando cambia más rápido.
+            let moment = pow(Double(step) / Double(steps), 1.5), time = moment * duration
+            // Al nacer aún no hay estela: se toma el rumbo que va a llevar.
+            let head = position(time), tail = position(max(0, time - trail)), ahead = position(0.01)
+            let dx = step == 0 ? ahead.x - head.x : head.x - tail.x, dy = step == 0 ? ahead.y - head.y : head.y - tail.y
+            var angle = atan2(dy, dx)
+            // Por el lado corto, sin dar la vuelta entera.
+            if let last = angles.last { angle = last + remainder(angle - last, 2 * .pi) }
+            times.append(NSNumber(value: moment))
+            places.append(head)
+            lengths.append(step == 0 ? thickness : max(thickness, hypot(dx, dy)))
+            angles.append(angle)
+        }
         let spark = CALayer()
         spark.contents = image
-        spark.bounds = CGRect(origin: .zero, size: size)
+        spark.bounds = CGRect(x: 0, y: 0, width: thickness, height: thickness)
         // La cabeza va delante y la estela detrás.
         spark.anchorPoint = CGPoint(x: 1, y: 0.5)
         // Fuera de su momento no se ve.
         spark.opacity = 0
-        let travel = CAKeyframeAnimation(keyPath: "position")
-        travel.path = path
-        travel.calculationMode = .paced
-        travel.rotationMode = .rotateAuto
-        travel.timingFunction = timing
-        let shorten = CABasicAnimation(keyPath: "bounds.size.width")
-        shorten.fromValue = size.width
-        shorten.toValue = size.width * shrink
+        let animations = [("position", places), ("bounds.size.width", lengths), ("transform.rotation.z", angles)].map { (key: String, values: [Any]) in
+            let animation = CAKeyframeAnimation(keyPath: key)
+            animation.values = values
+            animation.keyTimes = times
+            return animation
+        }
         let glow = CAKeyframeAnimation(keyPath: "opacity")
         glow.values = fade.map(\.opacity)
         glow.keyTimes = fade.map { NSNumber(value: $0.time) }
-        spark.add(timed([travel, shorten, glow], begin: begin, duration: duration), forKey: "spark")
+        spark.add(timed(animations + [glow], begin: begin, duration: duration), forKey: "spark")
         parent.addSublayer(spark)
     }
 
