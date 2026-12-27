@@ -294,8 +294,8 @@ final class SeasonAmbienceView: NSView {
                 // Repartidas por una esfera vista de frente: unas salen de lado y otras hacia quien mira, que apenas se apartan del centro.
                 let depth = 1 - 2 * (Double(index) + 0.5) / Double(count), angle = turn + Double(index) * 2.39996 + .random(in: -0.12...0.12)
                 let distance = reach * (1 - depth * depth).squareRoot() * .random(in: 0.9...1.08)
-                let glowing = Double.random(in: 0.35...0.6)
-                addSpark(to: firework, image: image, begin: burst, duration: .random(in: 1.4...2.3), trail: 0.2, fade: [(0, 1), (glowing, 0.85), (1, 0)]) { time in
+                let glowing = Double.random(in: 0.3...0.5)
+                addSpark(to: firework, image: image, begin: burst, duration: .random(in: 0.8...1.25), trail: 0.2, fade: [(0, 1), (glowing, 0.85), (1, 0)]) { time in
                     // Sale disparada, el aire la frena y el peso la va haciendo caer.
                     let drag = 2.8, spent = 1 - exp(-drag * time), fall = 0.55 * radius * (time - spent / drag)
                     return CGPoint(x: center.x + cos(angle) * distance * spent, y: center.y + sin(angle) * distance * spent - fall)
