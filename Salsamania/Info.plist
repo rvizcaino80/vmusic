@@ -47,6 +47,8 @@
 	<string>public.app-category.music</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Salsamanía muestra tus altavoces y audífonos Bluetooth emparejados y los conecta cuando los eliges como salida.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Rogers Vizcaino</string>
 	<key>NSMicrophoneUsageDescription</key>

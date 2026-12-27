@@ -27,13 +27,17 @@ enum AudioDevices {
         return size > 0
     }
 
-    static func outputs() -> [OutputDevice] {
+    private static func all() -> [AudioDeviceID] {
         var addr = address(kAudioHardwarePropertyDevices)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
         var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids.filter(hasOutput).compactMap { id in
+        return ids
+    }
+
+    static func outputs() -> [OutputDevice] {
+        all().filter(hasOutput).compactMap { id in
             guard let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
             return OutputDevice(id: id, uid: uid, name: string(id, kAudioObjectPropertyName) ?? uid)
         }
@@ -45,6 +49,22 @@ enum AudioDevices {
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr, id != 0 else { return nil }
         return id
+    }
+
+    /// Identificador del dispositivo predeterminado del Mac (salida, alertas o entrada, según `selector`).
+    static func defaultUID(_ selector: AudioObjectPropertySelector) -> String? {
+        var addr = address(selector)
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr, id != 0 else { return nil }
+        return string(id, kAudioDevicePropertyDeviceUID)
+    }
+
+    @discardableResult
+    static func setDefault(_ selector: AudioObjectPropertySelector, uid: String) -> OSStatus {
+        guard var id = all().first(where: { string($0, kAudioDevicePropertyDeviceUID) == uid }) else { return kAudioHardwareBadDeviceError }
+        var addr = address(selector)
+        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &id)
     }
 
     /// Dispositivo recordado si sigue conectado; si no, la salida predeterminada del sistema.

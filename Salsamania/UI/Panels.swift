@@ -270,8 +270,18 @@ struct SettingsPanel: View {
                         .helpTip("En pantallas con notch: al pasar el ratón por el notch se despliega con la canción que suena, la siguiente y los controles")
                 }
                 Section("Salidas de audio") {
-                    LabeledContent("Salida principal (decks)") { InputPicker(options: deviceOptions, selection: $settings.deckDeviceUID) }
-                    LabeledContent("Salida secundaria (pre-escucha)") { InputPicker(options: deviceOptions, selection: $settings.previewDeviceUID) }
+                    LabeledContent("Salida principal (decks)") { InputPicker(options: deviceOptions, selection: deviceSelection($settings.deckDeviceUID)) }
+                    LabeledContent("Salida secundaria (pre-escucha)") { InputPicker(options: deviceOptions, selection: deviceSelection($settings.previewDeviceUID)) }
+                    if !model.audio.bluetooth.enabled {
+                        Button("Mostrar los dispositivos Bluetooth emparejados") { model.audio.bluetooth.enable() }
+                            .helpTip("Añade a las dos listas los altavoces y audífonos emparejados con este Mac aunque estén desconectados. Al elegir uno, se conecta y suena solo Salsamanía; el resto del Mac sigue por su salida")
+                    }
+                    if let message = model.audio.bluetooth.message {
+                        HStack(spacing: 8) {
+                            if model.audio.bluetooth.connecting != nil { ProgressView().controlSize(.small) }
+                            Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
                 RemoteSection(remote: model.remote)
                 Section("Biblioteca") {
@@ -396,11 +406,41 @@ struct SettingsPanel: View {
             Text("Los cambios se aplican al momento.").font(.gl(.caption)).foregroundStyle(.secondary)
         }
         .padding(20)
-        .onAppear { model.audio.refreshDevices() }
+        .onAppear {
+            model.audio.refreshDevices()
+            model.audio.bluetooth.refresh()
+        }
     }
 
     private var deviceOptions: [(value: String, label: String)] {
         [("", "Predeterminada del sistema")] + model.audio.devices.map { ($0.uid, $0.name) }
+            + disconnectedDevices.map { (Self.bluetoothPrefix + $0.address, "\($0.name) (desconectado)") }
+    }
+
+    private static let bluetoothPrefix = "bluetooth:"
+
+    private var disconnectedDevices: [PairedAudioDevice] {
+        BluetoothOutputs.disconnected(model.audio.bluetooth.paired, outputs: model.audio.devices)
+    }
+
+    /// Un dispositivo desconectado no se guarda como salida hasta que se conecta. Si el recordado está
+    /// desconectado, la lista lo muestra así en vez de quedarse en «Seleccionar».
+    private func deviceSelection(_ saved: Binding<String>) -> Binding<String> {
+        Binding {
+            guard let device = disconnectedDevices.first(where: { BluetoothOutputs.matches(uid: saved.wrappedValue, address: $0.address) })
+            else { return saved.wrappedValue }
+            return Self.bluetoothPrefix + device.address
+        } set: { value in
+            guard let device = disconnectedDevices.first(where: { Self.bluetoothPrefix + $0.address == value }) else {
+                saved.wrappedValue = value
+                return
+            }
+            model.audio.bluetooth.connect(device) { uid in
+                saved.wrappedValue = uid
+                // Si ya era la salida recordada, guardarla otra vez no basta para que los decks pasen a ella.
+                model.audio.applyDevices()
+            }
+        }
     }
 }
 

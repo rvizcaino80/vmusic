@@ -141,6 +141,7 @@ final class AudioCore {
     let preview: PreviewPlayer
     let effects: SoundBoard
     private(set) var devices: [OutputDevice] = []
+    let bluetooth = BluetoothOutputs()
     /// Volumen propio de Salsamanía (0…1): música y efectos de la salida principal. No toca el volumen del Mac
     /// ni la pre-escucha. Se puede mover desde la barra de mezcla y desde el control remoto.
     var volume: Double = 1 {

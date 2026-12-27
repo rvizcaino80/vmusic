@@ -50,6 +50,8 @@ targets:
         NSPrincipalClass: NSApplication
         # Identificar la canción que suena en el ambiente (panel Descargar).
         NSMicrophoneUsageDescription: Salsamanía escucha unos segundos para identificar la canción que está sonando.
+        # Conectar altavoces y audífonos emparejados desde Ajustes.
+        NSBluetoothAlwaysUsageDescription: Salsamanía muestra tus altavoces y audífonos Bluetooth emparejados y los conecta cuando los eliges como salida.
         # Canciones compartidas: doble clic en un .salsamania abre la app.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Canción de Salsamanía
