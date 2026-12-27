@@ -335,7 +335,11 @@ final class Mixer {
         queue.removeAll { $0.clip != nil }
         selection.formIntersection(queue.map(\.id))
         for deck in audio.decks where deck.clip != nil { _ = deck.takeSong(evenLoading: true) }
+        // En pausa se vacían los dos decks: la siguiente es la del A, no la del último que sonó.
+        if audio.decks.allSatisfy({ $0.status == .empty }) { lastActive = nil }
         loadPlayers()
+        // Sin nada más en la cola no queda un arranque pendiente para lo que se añada después.
+        if audio.decks.allSatisfy({ $0.status == .empty }) { startWhenLoaded = false }
         persist()
         onNowPlayingChanged?()
     }
