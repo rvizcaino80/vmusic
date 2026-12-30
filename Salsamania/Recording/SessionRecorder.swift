@@ -75,7 +75,7 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     init(url: URL) throws {
         self.url = url
         writer = try AVAssetWriter(url: url, fileType: .mp4)
-        writer.movieFragmentInterval = CMTime(value: 10, timescale: 1)
+        writer.movieFragmentInterval = CMTime(value: 5, timescale: 1)
         sound = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: RecordingLogic.audioBitRate,
         ])
@@ -113,15 +113,7 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         config.captureResolution = .best
         config.ignoreShadowsSingleWindow = true
         config.sourceRect = CGRect(x: 0, y: titleBar, width: content.width, height: content.height)
-        var filter = SCContentFilter(desktopIndependentWindow: target)
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "testDisplayFilter"), let display = shareable.displays.first {
-            filter = SCContentFilter(display: display, including: [target])
-            config.ignoreShadowsDisplay = true
-            config.sourceRect = CGRect(x: target.frame.minX - display.frame.minX, y: target.frame.minY - display.frame.minY + titleBar, width: content.width, height: content.height)
-        }
-        #endif
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
         self.stream = stream
@@ -136,13 +128,22 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didStopWithError error: Error) { queue.async { self.fail(error) } }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, !finishing, let image = buffer.imageBuffer,
+        guard type == .screen, let image = buffer.imageBuffer,
               let info = (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
-              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete, let own = copy(image) else { return }
+              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
+        receive(image: image, time: buffer.presentationTimeStamp.seconds)
+    }
+
+    /// Cuadro nuevo, con su hora del reloj del Mac. Solo desde `queue`.
+    private func receive(image: CVPixelBuffer, time: Double) {
+        guard !finishing, let own = copy(image) else { return }
         if origin != nil { summary.captured += 1 }
-        frames.append((buffer.presentationTimeStamp.seconds, own))
+        frames.append((time, own))
         while frames.count > 16 { frames.removeFirst() }
     }
+
+    /// Para probar el grabador sin ventana.
+    func feed(_ image: CVPixelBuffer, time: Double) { queue.sync { receive(image: image, time: time) } }
 
     /// Los cuadros del sistema se copian: retenerlos agota sus pocos búferes y la captura baja de ritmo.
     private func copy(_ source: CVPixelBuffer) -> CVPixelBuffer? {
@@ -362,8 +363,17 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // MARK: - Terminar
 
+    /// Se abre cuando el archivo ya está cerrado.
+    private let closed = DispatchGroup()
+
+    /// Espera, sin devolver el control, a que se cierre el archivo que se está guardando.
+    @discardableResult
+    func waitUntilClosed() -> Bool { closed.wait(timeout: .now() + 25) == .success }
+
     /// Cierra el archivo en la hora `host`, recortando lo posterior y bajando el audio en los últimos segundos.
     func finish(at host: Double) async throws -> Summary {
+        closed.enter()
+        defer { closed.leave() }
         let result: Result<Void, Error> = await withCheckedContinuation { done in
             queue.async { done.resume(returning: Result { try self.close(at: host) }) }
         }

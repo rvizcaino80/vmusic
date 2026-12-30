@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 /// Grabación de la sesión en video: pide el nombre, prepara la ventana, cuenta 3 segundos, graba y guarda.
@@ -9,13 +10,13 @@ final class RecordingController: NSObject, NSMenuDelegate {
     enum Phase { case idle, preparing, recording, saving }
 
     enum StopReason {
-        case user, autoStop, musicEnded, lowSpace, sleep, quit
+        case user, autoStop, musicEnded, lowSpace, sleep
         case failure(Error)
 
         /// Lo que hay que contarle al usuario además de que el video está guardado.
         var note: String? {
             switch self {
-            case .user, .quit: return nil
+            case .user: return nil
             case .autoStop: return "Paró sola al cumplirse el tiempo."
             case .musicEnded: return "Paró sola al terminar la música."
             case .lowSpace: return "Paró porque el disco se está llenando."
@@ -46,7 +47,6 @@ final class RecordingController: NSObject, NSMenuDelegate {
     @ObservationIgnored private var lastSongEnded: Double?
     /// Cuándo se abrió el menú de la barra de menús: el video se corta ahí, no cuando se elige «Detener».
     @ObservationIgnored private var menuOpened: Double?
-    @ObservationIgnored private var afterSaving: [() -> Void] = []
 
     private static let folderKey = "recording.folder"
     /// Archivo a medio grabar: si sigue anotado al abrir la app, se cerró de golpe.
@@ -86,7 +86,7 @@ final class RecordingController: NSObject, NSMenuDelegate {
             guard FileManager.default.fileExists(atPath: path) else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 self?.present(title: "La última grabación se interrumpió",
-                              message: "Salsamanía se cerró mientras grababa «\(file.lastPathComponent)». El video quedó guardado hasta unos segundos antes.", file: file)
+                              message: "Salsamanía se cerró mientras grababa «\(file.lastPathComponent)». El video quedó guardado hasta unos 15 segundos antes.", file: file)
             }
         }
     }
@@ -232,7 +232,6 @@ final class RecordingController: NSObject, NSMenuDelegate {
         countdown = nil
         await restoreWindow()
         phase = .idle
-        runAfterSaving()
     }
 
     private func explain(_ error: Error) {
@@ -249,6 +248,38 @@ final class RecordingController: NSObject, NSMenuDelegate {
         }
         present(title: "No se pudo grabar", message: error.localizedDescription)
     }
+
+    #if DEBUG
+    /// Fotos de la ventana entera para las pruebas: con el diálogo, en la cuenta y grabando.
+    func testLook(_ base: String) {
+        ask()
+        shoot(base + "-dialogo.png", after: 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            self?.model?.dialog = nil
+            self?.start(file: URL(fileURLWithPath: base + ".mp4"))
+        }
+        shoot(base + "-cuenta.png", after: 5)
+        shoot(base + "-grabando.png", after: 10)
+        // Detener por la barra de menús, como lo haría el usuario.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.stopFromMenu() }
+        shoot(base + "-aviso.png", after: 22)
+    }
+
+    private func shoot(_ path: String, after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let number = self?.window?.windowNumber else { return }
+            Task {
+                guard #available(macOS 14.4, *), let own = try? await SCShareableContent.currentProcess,
+                      let target = own.windows.first(where: { Int($0.windowID) == number }) else { return }
+                let config = SCStreamConfiguration()
+                config.width = Int(target.frame.width)
+                config.height = Int(target.frame.height)
+                guard let image = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: config) else { return }
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+        }
+    }
+    #endif
 
     // MARK: - Tamaño de la ventana
 
@@ -349,7 +380,7 @@ final class RecordingController: NSObject, NSMenuDelegate {
     }
 
     /// El apagado por tiempo paró la música.
-    func autoStopFinished() { stop(.autoStop, at: CACurrentMediaTime() + Self.tail) }
+    func autoStopFinished() { if phase == .recording { stop(.autoStop, at: CACurrentMediaTime() + Self.tail) } }
 
     func willSleep() { stop(.sleep) }
 
@@ -385,23 +416,41 @@ final class RecordingController: NSObject, NSMenuDelegate {
             }
             await restoreWindow()
             phase = .idle
-            if afterSaving.isEmpty { report(reason, url: url, summary: summary, problem: problem) }
-            runAfterSaving()
+            report(reason, url: url, summary: summary, problem: problem)
         }
     }
 
-    /// Guarda antes de que la app se cierre. Devuelve false si no había nada que guardar.
-    func finishBeforeQuitting(_ done: @escaping () -> Void) -> Bool {
-        guard isBusy else { return false }
-        afterSaving.append(done)
-        stop(.quit)
-        return true
+    /// Guarda antes de que la app se cierre. Bloquea el hilo principal hasta tener el archivo cerrado: durante el cierre no
+    /// siempre se atienden las tareas pendientes de ese hilo.
+    func finishBeforeQuitting() {
+        guard let recorder else { return }
+        switch phase {
+        case .idle: return
+        case .preparing:
+            Self.wait { await recorder.cancel() }
+        case .recording:
+            phase = .saving
+            timer?.invalidate()
+            let end = (menuOpened ?? CACurrentMediaTime()) - 0.3
+            Self.wait {
+                // El sonido y la imagen de ese instante tardan un poco en llegar.
+                try? await Task.sleep(for: .milliseconds(150))
+                _ = try? await recorder.finish(at: end)
+            }
+        case .saving: recorder.waitUntilClosed()
+        }
+        UserDefaults.standard.removeObject(forKey: Self.openKey)
+        // El tamaño de grabar no es el que el usuario había dejado.
+        if let window, let saved { window.setFrame(saved.frame, display: false) }
     }
 
-    private func runAfterSaving() {
-        let work = afterSaving
-        afterSaving = []
-        work.forEach { $0() }
+    private static func wait(for work: @escaping @Sendable () async -> Void) {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            await work()
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 25)
     }
 
     private func report(_ reason: StopReason, url: URL, summary: SessionRecorder.Summary?, problem: Error?) {

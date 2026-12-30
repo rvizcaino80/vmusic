@@ -159,9 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : closeRecording(model)
     }
 
-    /// Si se está grabando un video, la app espera a que el archivo quede bien cerrado.
     private func closeRecording(_ model: AppModel) -> NSApplication.TerminateReply {
-        model.recording.finishBeforeQuitting { NSApp.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
+        model.recording.finishBeforeQuitting()
+        return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {

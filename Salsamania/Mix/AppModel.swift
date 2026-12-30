@@ -529,13 +529,15 @@ final class AppModel {
                     self.autoStop.choose(.minutes(minutes))
                     self.autoStop.setOn(true)
                 }
-                self.recording.start(file: URL(fileURLWithPath: path))
+                // -testLook YES: además, fotos de la ventana en cada paso. -testQuit N: cierra la app a los N segundos, grabando.
+                if args.bool(forKey: "testLook") { self.recording.testLook(String(path.dropLast(4))) } else { self.recording.start(file: URL(fileURLWithPath: path)) }
+                let quit = args.double(forKey: "testQuit")
+                if quit > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + quit) { NSApp.terminate(nil) } }
                 if seconds > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { self.recording.toggle() } }
                 let watch = Timer(timeInterval: 1, repeats: true) { _ in
-                    guard !self.recording.isBusy, let dialog = self.dialog else { return }
+                    guard !self.recording.isBusy, let dialog = self.dialog, dialog.placeholder == nil else { return }
                     AudioLog.write("Prueba de grabación: \(dialog.title) · \(dialog.message ?? "")")
-                    self.dialog = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { NSApp.terminate(nil) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { NSApp.terminate(nil) }
                 }
                 RunLoop.main.add(watch, forMode: .common)
             }
