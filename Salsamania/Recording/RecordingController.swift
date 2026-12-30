@@ -47,6 +47,9 @@ final class RecordingController: NSObject, NSMenuDelegate {
     @ObservationIgnored private var lastSongEnded: Double?
     /// Cuándo se abrió el menú de la barra de menús: el video se corta ahí, no cuando se elige «Detener».
     @ObservationIgnored private var menuOpened: Double?
+    /// Lo que va sonando, para los capítulos y las letras.
+    @ObservationIgnored private var tracker: SessionTimeline.Tracker?
+    @ObservationIgnored private var backedUp = 0
 
     private static let folderKey = "recording.folder"
     /// Archivo a medio grabar: si sigue anotado al abrir la app, se cerró de golpe.
@@ -83,10 +86,16 @@ final class RecordingController: NSObject, NSMenuDelegate {
         if let path = UserDefaults.standard.string(forKey: Self.openKey) {
             UserDefaults.standard.removeObject(forKey: Self.openKey)
             let file = URL(fileURLWithPath: path)
-            guard FileManager.default.fileExists(atPath: path) else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard FileManager.default.fileExists(atPath: path), let cache = model?.lyrics.cache else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                var exports: SessionExports?
+                if let timeline = TimelineBackup.load(video: file) {
+                    exports = await Task.detached { await SessionExports.write(timeline, video: file, seconds: nil, cache: cache) }.value
+                }
+                TimelineBackup.clear()
                 self?.present(title: "La última grabación se interrumpió",
-                              message: "Salsamanía se cerró mientras grababa «\(file.lastPathComponent)». El video quedó guardado hasta unos 15 segundos antes.", file: file)
+                              message: "Salsamanía se cerró mientras grababa «\(file.lastPathComponent)». El video quedó guardado hasta unos 15 segundos antes.", file: file, exports: exports)
             }
         }
     }
@@ -149,7 +158,7 @@ final class RecordingController: NSObject, NSMenuDelegate {
         } catch {
             return present(title: "No se puede guardar ahí", message: "No se pudo crear la carpeta \(folder.path): \(error.localizedDescription)")
         }
-        start(file: RecordingLogic.fileURL(folder: folder, name: name) { FileManager.default.fileExists(atPath: $0.path) })
+        start(file: RecordingLogic.fileURL(folder: folder, name: name, exists: SessionExports.exists))
     }
 
     func start(file: URL) {
@@ -208,6 +217,8 @@ final class RecordingController: NSObject, NSMenuDelegate {
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical, .idleDisplaySleepDisabled], reason: "Grabación de video")
         lastSongEnded = nil
         menuOpened = nil
+        tracker = SessionTimeline.Tracker()
+        backedUp = 0
         coveredTicks = 0
         seconds = 0
         phase = .recording
@@ -356,6 +367,25 @@ final class RecordingController: NSObject, NSMenuDelegate {
         timer = new
     }
 
+    /// Anota qué suena en cada deck. Lo llama el reloj del audio, unas 30 veces por segundo.
+    func trackDecks() {
+        guard tracker != nil, let model, let time = recorder?.soundTime(at: CACurrentMediaTime()) else { return }
+        for (index, deck) in model.audio.decks.enumerated() {
+            let track = deck.song.map { SessionTimeline.Track(id: $0.id, title: $0.name, artists: $0.artistsJoined, file: $0.fileURL.path) }
+            tracker?.observe(deck: index, time: time, track: track, position: deck.position, rate: deck.rate, sounding: deck.status.isSounding)
+        }
+        if let url, let tracker, Int(time) >= backedUp + 5 {
+            backedUp = Int(time)
+            TimelineBackup.save(tracker.timeline, video: url)
+            #if DEBUG
+            // Para comparar después lo anotado con el sonido del video.
+            if UserDefaults.standard.bool(forKey: "testKeepTimeline") {
+                try? JSONEncoder().encode(tracker.timeline).write(to: url.deletingPathExtension().appendingPathExtension("json"))
+            }
+            #endif
+        }
+    }
+
     private func tick() {
         guard phase == .recording, let recorder else { return }
         let now = Int(recorder.elapsed)
@@ -412,7 +442,6 @@ final class RecordingController: NSObject, NSMenuDelegate {
             activity = nil
             hideStatusItem()
             isCovered = false
-            UserDefaults.standard.removeObject(forKey: Self.openKey)
             if let summary {
                 AudioLog.write("Grabación: guardada \(url.lastPathComponent) · \(String(format: "%.1f", summary.seconds)) s · \(summary.frames) cuadros, \(summary.repeated) repetidos"
                     + " · \(summary.captured) capturados · huecos de audio \(summary.gaps) (\(String(format: "%.2f", summary.silence)) s) · reloj corregido \(String(format: "%.0f", summary.drift * 1000)) ms · ventana tapada \(coveredTicks / 2) s")
@@ -420,30 +449,47 @@ final class RecordingController: NSObject, NSMenuDelegate {
                 AudioLog.write("Grabación: error al guardar \(url.lastPathComponent) · \(problem.localizedDescription)")
             }
             await restoreWindow()
+            var exports: SessionExports?
+            if let timeline = tracker?.timeline, let cache = model?.lyrics.cache, FileManager.default.fileExists(atPath: url.path) {
+                exports = await Task.detached { [summary] in await SessionExports.write(timeline, video: url, seconds: summary?.seconds, cache: cache) }.value
+            }
+            UserDefaults.standard.removeObject(forKey: Self.openKey)
+            TimelineBackup.clear()
+            tracker = nil
             phase = .idle
-            report(reason, url: url, summary: summary, problem: problem)
+            report(reason, url: url, summary: summary, problem: problem, exports: exports)
         }
     }
 
     /// Guarda antes de que la app se cierre. Bloquea el hilo principal hasta tener el archivo cerrado: durante el cierre no
     /// siempre se atienden las tareas pendientes de ese hilo.
     func finishBeforeQuitting() {
-        guard let recorder else { return }
+        guard phase != .idle else { return }
+        let timeline = tracker?.timeline, cache = model?.lyrics.cache, url = url
+        let export: @Sendable (Double?) async -> Void = { seconds in
+            guard let timeline, let cache, let url, FileManager.default.fileExists(atPath: url.path) else { return }
+            _ = await SessionExports.write(timeline, video: url, seconds: seconds, cache: cache)
+        }
         switch phase {
         case .idle: return
         case .preparing:
-            Self.wait { await recorder.cancel() }
+            if let recorder { Self.wait { await recorder.cancel() } }
         case .recording:
             phase = .saving
             timer?.invalidate()
             let end = (menuOpened ?? CACurrentMediaTime()) - 0.3
-            Self.wait {
+            if let recorder { Self.wait {
                 // El sonido y la imagen de ese instante tardan un poco en llegar.
                 try? await Task.sleep(for: .milliseconds(150))
-                _ = try? await recorder.finish(at: end)
-            }
-        case .saving: recorder.waitUntilClosed()
+                let summary = try? await recorder.finish(at: end)
+                await export(summary?.seconds)
+            } }
+        case .saving:
+            recorder?.waitUntilClosed()
+            // Pueden haber quedado a medias los capítulos y las letras: se escriben otra vez.
+            Self.wait { await export(nil) }
         }
+        TimelineBackup.clear()
         UserDefaults.standard.removeObject(forKey: Self.openKey)
         // El tamaño de grabar no es el que el usuario había dejado.
         if let window, let saved { window.setFrame(saved.frame, display: false) }
@@ -458,26 +504,36 @@ final class RecordingController: NSObject, NSMenuDelegate {
         _ = done.wait(timeout: .now() + 25)
     }
 
-    private func report(_ reason: StopReason, url: URL, summary: SessionRecorder.Summary?, problem: Error?) {
+    private func report(_ reason: StopReason, url: URL, summary: SessionRecorder.Summary?, problem: Error?, exports: SessionExports?) {
         let exists = FileManager.default.fileExists(atPath: url.path)
         if let problem {
             present(title: "Hubo un problema al guardar el video",
-                    message: problem.localizedDescription + (exists ? ". El archivo puede verse hasta unos segundos antes del fallo." : "."), file: exists ? url : nil)
+                    message: problem.localizedDescription + (exists ? ". El archivo puede verse hasta unos segundos antes del fallo." : "."), file: exists ? url : nil, exports: exports)
             return
         }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
         let facts = [RecordingLogic.clock(Int(summary?.seconds ?? 0)), size].compactMap { $0 }.joined(separator: ", ")
-        present(title: "Video guardado", message: ["«\(url.lastPathComponent)»: \(facts).", reason.note].compactMap { $0 }.joined(separator: " "), file: url)
+        present(title: "Video guardado", message: ["«\(url.lastPathComponent)»: \(facts).", reason.note].compactMap { $0 }.joined(separator: " "), file: url, exports: exports)
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
     }
 
     // MARK: - Avisos
 
-    private func present(title: String, message: String, file: URL? = nil) {
-        let actions: [AppDialog.Action] = file.map { file in
+    private func present(title: String, message: String, file: URL? = nil, exports: SessionExports? = nil) {
+        var actions: [AppDialog.Action] = file.map { file in
             [.init(title: "Mostrar en Finder", primary: true) { _ in NSWorkspace.shared.activateFileViewerSelecting([file]) }]
         } ?? []
-        show(AppDialog(title: title, message: message, actions: actions, cancelTitle: "Cerrar"))
+        if let exports, !exports.chapterText.isEmpty {
+            actions.append(.init(title: "Copiar capítulos") { [weak self] _ in
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(exports.chapterText, forType: .string)
+                self?.model?.showToast("Capítulos copiados")
+                // El aviso sigue a la vista, para poder ir después al video.
+                self?.present(title: title, message: message, file: file, exports: exports)
+            })
+        }
+        let text = [message, exports?.note.nilIfEmpty].compactMap { $0 }.joined(separator: " ")
+        show(AppDialog(title: title, message: text, actions: actions, cancelTitle: "Cerrar"))
     }
 
     /// Si hay otro diálogo a la vista, espera a que se cierre.

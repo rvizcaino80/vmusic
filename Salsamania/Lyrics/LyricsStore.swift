@@ -61,7 +61,8 @@ final class LyricsStore {
     /// Se llama cuando cambia lo que hay en los decks o en la cola.
     /// La canción que suena va con prioridad alta; la del otro deck y las dos siguientes de la cola, con baja.
     func refresh() {
-        guard let model, model.settings.lyricsEnabled, !AppModel.isTestRun else { return }
+        // -testLyrics YES: también en las pruebas.
+        guard let model, model.settings.lyricsEnabled, !AppModel.isTestRun || UserDefaults.standard.bool(forKey: "testLyrics") else { return }
         let mixer = model.mixer
         let active = mixer.activeDeck?.song
         var wanted: [(Song, Bool)] = []

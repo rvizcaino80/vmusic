@@ -167,6 +167,12 @@ enum Metadata {
         var thumbnail: URL?
     }
 
+    /// Título sin las coletillas de los videos: «(Official Video)», «[Letra]», «(4K)»…
+    static func cleanTitle(_ title: String) -> String {
+        let noise = "\\s*[\\(\\[][^\\)\\]]*\\b(?:official|oficial|video|vídeo|audio|lyrics?|letra|visualizer|hd|hq|4k)\\b[^\\)\\]]*[\\)\\]]"
+        return title.replacingOccurrences(of: noise, with: "", options: [.regularExpression, .caseInsensitive]).nilIfEmpty ?? title.trimmed
+    }
+
     static func metaContent(_ html: String, property: String) -> String? {
         let pattern = "<meta[^>]+(?:property|name)=[\"']\(NSRegularExpression.escapedPattern(for: property))[\"'][^>]*content=[\"']([^\"']+)[\"']"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),

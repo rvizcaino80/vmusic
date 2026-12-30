@@ -36,6 +36,8 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     static let hold = 8.0, fade = 3.0
     /// Lo que el sonido va por detrás de la posición que muestra la app: lo retiene el efecto de velocidad de los decks.
     private static let audioLag = 0.085
+    /// Lo que tarda esa posición en verse en un cuadro. Medido comparando el sonido de un video con las canciones.
+    private static let displayLag = 0.03
     /// Espera a que un cuadro llegue antes de necesitarlo.
     private static let margin = 0.04
 
@@ -55,7 +57,15 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var frames: [(time: Double, image: CVPixelBuffer)] = []
     private var origin: Double?
     /// Hora del Mac y segundo del video del último bloque de audio.
-    private var clock = (host: 0.0, media: 0.0)
+    private var clock = (host: 0.0, media: 0.0) {
+        didSet {
+            lock.lock()
+            sharedClock = clock
+            lock.unlock()
+        }
+    }
+    /// Copia del reloj que se puede leer desde otro hilo sin esperar a `queue`.
+    private var sharedClock: (host: Double, media: Double)?
     private var samples: Int64 = 0
     private var slot = 0
     private var lastFrame = -1.0
@@ -211,6 +221,13 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     var elapsed: Double { queue.sync { origin == nil ? 0 : max(0, media(at: CACurrentMediaTime())) } }
 
     private func media(at host: Double) -> Double { clock.media + host - clock.host }
+
+    /// Segundo del video en que suena la posición que un deck muestra en la hora `host`. nil si el video no ha empezado.
+    func soundTime(at host: Double) -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        return sharedClock.map { $0.media + host - $0.host + Self.audioLag + Self.displayLag }
+    }
 
     // MARK: - Audio
 

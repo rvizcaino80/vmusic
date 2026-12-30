@@ -75,6 +75,9 @@ Panel «Letra» (⌘7) con la letra de la canción del deck activo, sincronizada
 - Sale la ventana tal como se ve, sin la barra de título, el cursor ni nada de la grabación. MP4 de 1920 × 1080, 30 cuadros por segundo, H.264 y AAC.
 - El sonido se toma antes del volumen y del silencio de la app, y sin la pre-escucha.
 - Para a mano (botón, atajo o barra de menús), con el apagado por tiempo, cuando se acaba la música, si el Mac entra en reposo o si queda poco disco. Al parar a mano se recorta el final y el audio baja en los últimos 3 segundos.
+- Al guardar, deja junto al video «‹nombre› - capítulos.txt», para pegar en la descripción de YouTube, y «‹nombre›.srt», con las letras. El aviso del final tiene «Copiar capítulos».
+- Un capítulo por canción, desde que entra en la mezcla. Los tramos de menos de 10 segundos se unen al vecino, y un salto o una pausa no crean otro. Con menos de tres canciones se avisa de que YouTube no los mostrará.
+- El .srt usa las letras con tiempos ya guardadas y su ajuste manual. Las de «Sincronización aproximada» solo entran si se ajustaron a mano. En una mezcla, la letra cambia de canción a mitad del crossfade.
 - Si la app se cierra de golpe, el archivo se puede ver hasta unos 15 segundos antes, y se avisa al volver a abrir.
 - Desde macOS 14.4 no pide permisos: solo captura su propia ventana.
 - El apagado por tiempo no tiene casilla: por defecto es ilimitado (∞), elegir un tiempo o una hora lo activa y ∞ lo desactiva. No se recuerda al cerrar la app.

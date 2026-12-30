@@ -268,6 +268,7 @@ final class AppModel {
         appleMusic.model = self
         remote.model = self
         recording.model = self
+        audio.onTick = { [recording] in recording.trackDecks() }
         mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
 
         mixer.onFinished = { [weak self] song in
@@ -531,6 +532,23 @@ final class AppModel {
                 let quit = args.double(forKey: "testQuit")
                 if quit > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + quit) { NSApp.terminate(nil) } }
                 if seconds > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { self.recording.toggle() } }
+                // -testScript "20 velocidad 10;30 salto 60;45 pausa;49 sigue;60 mezcla;90 corte": acciones a los N segundos.
+                for step in (args.string(forKey: "testScript") ?? "").split(separator: ";") {
+                    let parts = step.split(separator: " "), value = parts.count > 2 ? Double(parts[2]) ?? 0 : 0
+                    guard parts.count > 1, let at = Double(parts[0]) else { continue }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                        let deck = self.mixer.activeDeck
+                        switch parts[1] {
+                        case "velocidad": deck?.changeSpeed(by: Int(value))
+                        case "salto": deck?.seek(to: value)
+                        case "pausa": self.mixer.pause()
+                        case "sigue": self.mixer.play()
+                        case "mezcla": self.mixer.mixNow()
+                        case "corte": self.mixer.next()
+                        default: break
+                        }
+                    }
+                }
                 let watch = Timer(timeInterval: 1, repeats: true) { _ in
                     guard !self.recording.isBusy, let dialog = self.dialog, dialog.placeholder == nil else { return }
                     AudioLog.write("Prueba de grabación: \(dialog.title) · \(dialog.message ?? "")")

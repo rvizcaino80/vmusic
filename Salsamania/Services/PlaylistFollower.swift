@@ -262,9 +262,7 @@ final class PlaylistFollower {
     /// Título y artistas de un vídeo. Las canciones de YouTube Music traen el artista en el canal; en un vídeo
     /// suelto, «Artista - Título» solo se parte cuando el artista ya está en la biblioteca o es el del canal.
     static func describe(title: String, uploader: String, isKnown: (String) -> Bool) -> (title: String, artists: [String]) {
-        let noise = "\\s*[\\(\\[][^\\)\\]]*\\b(?:official|oficial|video|vídeo|audio|lyrics?|letra|visualizer|hd|hq|4k)\\b[^\\)\\]]*[\\)\\]]"
-        let stripped = title.replacingOccurrences(of: noise, with: "", options: [.regularExpression, .caseInsensitive]).trimmed
-        let clean = stripped.isEmpty ? title.trimmed : stripped
+        let clean = Metadata.cleanTitle(title)
         let channel = Metadata.splitArtists(uploader)
         let fallback = channel.isEmpty ? ["Artista desconocido"] : channel
         guard let dash = clean.range(of: "\\s+[-–—]\\s+", options: .regularExpression) else { return (clean, fallback) }

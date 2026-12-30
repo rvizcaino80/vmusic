@@ -174,6 +174,8 @@ final class AudioCore {
     @ObservationIgnored private let bus: MasterBus
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private var timer: Timer?
+    /// Se llama unas 30 veces por segundo, con la posición de los decks recién actualizada.
+    @ObservationIgnored var onTick: (() -> Void)?
     @ObservationIgnored private var deviceChangeToken = 0
     /// Cuánto baja la salida entera por la pre-escucha mientras se graba.
     @ObservationIgnored private var previewDucking: Float = 1
@@ -205,6 +207,7 @@ final class AudioCore {
             self.deckB.tick()
             self.preview.tick()
             self.stepEffectsDucking()
+            self.onTick?()
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
