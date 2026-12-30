@@ -341,7 +341,7 @@ private struct ArmingBorder: View {
 
     /// Cuánto borde se ve (0…1), dónde empieza (vueltas) y su opacidad; nil si no toca.
     private var spin: (fill: Double, phase: Double, opacity: Double)? {
-        if deck.status.isLoadedIdle, !mixer.autopause, other.isNearFade, let seconds = other.secondsUntilFade, seconds <= Self.window {
+        if deck.status.isLoadedIdle, !mixer.holdsNext, other.isNearFade, let seconds = other.secondsUntilFade, seconds <= Self.window {
             // Empieza corto y lento, acaba entero y rápido.
             let p = 1 - seconds / Self.window
             return (p, Self.turns * p * p, 1)
@@ -426,17 +426,22 @@ struct ModernMixBar: View {
     @Environment(\.isCompact) private var windowCompact
 
     var body: some View {
-        // Si la ventana es estrecha, «Mezclar ahora» y «Nueva sesión» se quedan solo con su icono.
+        // Según se estrecha la ventana, los botones se quedan solo con su icono, se van Mezcla y Velocidad y,
+        // al final, la barra del volumen. El botón de alargar el tiempo cede antes: también está en su menú.
         ViewThatFits(in: .horizontal) {
             bar(compact: false)
+            bar(compact: false, extend: false)
             bar(compact: true)
+            bar(compact: true, steppers: false)
+            bar(compact: true, steppers: false, extend: false)
+            bar(compact: true, steppers: false, extend: false, tight: true)
         }
         .tint(theme.primary)
     }
 
-    private func bar(compact: Bool) -> some View {
+    private func bar(compact: Bool, steppers: Bool = true, extend: Bool = true, tight: Bool = false) -> some View {
         let mixer = model.mixer
-        return HStack(spacing: 12) {
+        return HStack(spacing: tight ? 8 : 12) {
             Button {
                 if mixer.isAnySounding { mixer.pause() } else { mixer.play() }
             } label: {
@@ -525,13 +530,13 @@ struct ModernMixBar: View {
             }
             .background(DarkButtonBackground(shape: Capsule()))
 
-            VolumeControl(audio: model.audio, compact: compact)
+            VolumeControl(audio: model.audio, compact: compact, showsLevel: !tight)
 
             Spacer(minLength: 0)
 
             // Ajustes rápidos: lo que más se toca durante una fiesta, sin abrir Ajustes.
             let settings = model.settings
-            if !windowCompact {
+            if steppers, !windowCompact {
             QuickStepper(title: "Mezcla", value: "\(Int(settings.crossfaderTime.rounded())) s", range: 0...10,
                          current: Int(settings.crossfaderTime.rounded()), help: "Duración del crossfade entre canciones") {
                 settings.crossfaderTime = Double($0)
@@ -556,15 +561,115 @@ struct ModernMixBar: View {
                 .foregroundStyle(Ink.fg.opacity(0.85))
                 .fixedSize()
                 .tip("Mientras suena música, la cola lleva siempre al final unas canciones del ambiente activo. Lo que añadas a mano queda delante. El número se cambia en Ajustes")
+            AutoStopControl(autoStop: model.autoStop, enabled: model.continuous.enabled, showsExtend: extend)
         }
     }
 }
 
 
+/// Apagado de la música continua por tiempo: casilla, tiempo (menú) y, en marcha, un botón para alargarlo.
+private struct AutoStopControl: View {
+    let autoStop: AutoStop
+    /// Solo sirve con la música continua encendida o mientras termina la última canción.
+    let enabled: Bool
+    let showsExtend: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let usable = enabled || autoStop.isOn
+        HStack(spacing: 6) {
+            Toggle(isOn: Binding(get: { autoStop.isOn }, set: { autoStop.setOn($0) })) {
+                Image(systemName: "timer").font(.system(size: 13, weight: .semibold))
+            }
+            .toggleStyle(CheckToggleStyle())
+            .accessibilityLabel("Apagar la música continua por tiempo")
+            Menu {
+                if autoStop.canExtend {
+                    Button("Alargar \(AutoStop.extensionMinutes) min") { autoStop.extend() }
+                    Divider()
+                }
+                ForEach(AutoStop.presets, id: \.self) { minutes in
+                    option(AutoStop.describe(minutes: minutes), selected: autoStop.choice == .minutes(minutes)) { autoStop.choose(.minutes(minutes)) }
+                }
+                option(otherTitle, selected: otherTitle != "Otro…", run: askMinutes)
+                Divider()
+                option(clockTitle, selected: clockTitle != "Hora fija…", run: askClock)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(autoStop.label).font(.gl(.body).weight(.medium).monospacedDigit()).lineLimit(1).fixedSize()
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.5)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Tiempo: \(autoStop.label)")
+            if showsExtend, autoStop.canExtend {
+                Button { autoStop.extend() } label: {
+                    Text("+\(AutoStop.extensionMinutes)").font(.gl(.callout).weight(.medium)).padding(.horizontal, 6).frame(height: 24)
+                        .background(DarkButtonBackground(shape: Capsule())).contentShape(Capsule())
+                }
+                .buttonStyle(ModernPressStyle())
+                .tip("Alargar \(AutoStop.extensionMinutes) minutos")
+                .accessibilityLabel("Alargar \(AutoStop.extensionMinutes) minutos")
+            }
+        }
+        .foregroundStyle(Ink.fg.opacity(0.85))
+        .fixedSize()
+        .opacity(usable ? 1 : 0.6)
+        .disabled(!usable)
+        .tip(help)
+    }
+
+    private var help: String {
+        switch autoStop.phase {
+        case .off: return "Apaga la música continua al cumplirse el tiempo: termina la canción que suena y la música para"
+        case .waiting: return "El tiempo empieza a contar con la primera canción"
+        case .running: return "Tiempo que queda. Al cumplirse, termina la canción que suena y la música para"
+        case .finishing: return "Se cumplió el tiempo: la música para al terminar esta canción"
+        }
+    }
+
+    private var otherTitle: String {
+        if case .minutes(let minutes) = autoStop.choice, !AutoStop.presets.contains(minutes) { return "Otro (\(AutoStop.describe(minutes: minutes)))…" }
+        return "Otro…"
+    }
+
+    private var clockTitle: String {
+        if case .clock(let clock) = autoStop.choice { return "Hora fija (\(AutoStop.describe(clock: clock)))…" }
+        return "Hora fija…"
+    }
+
+    private func option(_ title: String, selected: Bool, run: @escaping () -> Void) -> some View {
+        Button(action: run) { if selected { Label(title, systemImage: "checkmark") } else { Text(title) } }
+    }
+
+    private func askMinutes() {
+        model.prompt(title: "Tiempo de música continua", message: "En minutos o en horas y minutos.", placeholder: "90 o 1:30", confirm: "Aceptar") { text in
+            guard let minutes = AutoStop.parseMinutes(text) else {
+                model.showToast("Escribe un tiempo de hasta 24 horas, como 90 o 1:30", error: true)
+                return
+            }
+            autoStop.choose(.minutes(minutes))
+        }
+    }
+
+    private func askClock() {
+        model.prompt(title: "Apagar a una hora fija", placeholder: "2:00 a. m.", confirm: "Aceptar") { text in
+            guard let clock = AutoStop.parseClock(text) else {
+                model.showToast("Escribe una hora, como 2:00 a. m. o 23:30", error: true)
+                return
+            }
+            autoStop.choose(.clock(clock))
+        }
+    }
+}
+
 /// Volumen propio de Salsamanía en la barra de mezcla. Es el mismo que mueve el control remoto.
 private struct VolumeControl: View {
     @Bindable var audio: AudioCore
     let compact: Bool
+    /// Falso si no hay sitio: queda solo el botón de silenciar (el volumen también se mueve con ↑ y ↓).
+    let showsLevel: Bool
 
     var body: some View {
         let percent = Int((audio.volume * 100).rounded())
@@ -578,12 +683,14 @@ private struct VolumeControl: View {
             .buttonStyle(ModernPressStyle())
             .tip(audio.isMuted ? "Quitar el silencio" : "Silenciar")
             .accessibilityLabel(audio.isMuted ? "Quitar el silencio" : "Silenciar")
-            Slider(value: $audio.volume, in: 0...1).controlSize(.small).frame(width: compact ? 80 : 120)
-                .opacity(audio.isMuted ? 0.45 : 1)
-                .accessibilityLabel("Volumen de Salsamanía")
-                .accessibilityValue(audio.isMuted ? "Silenciado" : "\(percent) %")
-            Text("\(percent) %").font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(audio.isMuted ? 0.3 : 0.6))
-                .lineLimit(1).fixedSize().frame(width: 54, alignment: .trailing)
+            if showsLevel {
+                Slider(value: $audio.volume, in: 0...1).controlSize(.small).frame(width: compact ? 80 : 120)
+                    .opacity(audio.isMuted ? 0.45 : 1)
+                    .accessibilityLabel("Volumen de Salsamanía")
+                        .accessibilityValue(audio.isMuted ? "Silenciado" : "\(percent) %")
+                Text("\(percent) %").font(.gl(.callout).monospacedDigit()).foregroundStyle(Ink.fg.opacity(audio.isMuted ? 0.3 : 0.6))
+                    .lineLimit(1).fixedSize().frame(width: 54, alignment: .trailing)
+            }
         }
         .padding(.leading, 10).padding(.trailing, 10).frame(height: 40)
         .background(DarkButtonBackground(shape: Capsule()))

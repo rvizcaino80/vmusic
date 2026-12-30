@@ -71,6 +71,8 @@ final class Mixer {
     @ObservationIgnored private var continueAfterStop = false
     /// La canción terminó sin que hubiera otro deck listo: el siguiente que cargue arranca solo.
     @ObservationIgnored private var startWhenLoaded = false
+    /// Deck con la última canción antes de parar por tiempo (nil si no hay que parar).
+    private(set) var finalDeck: Deck?
     @ObservationIgnored private var undoSnapshot: [QueueEntry]?
     @ObservationIgnored private var restoring = false
     @ObservationIgnored var onLoadFailed: ((Song) -> Void)?
@@ -83,6 +85,10 @@ final class Mixer {
     @ObservationIgnored var onNowPlayingChanged: (() -> Void)?
     @ObservationIgnored var onDeckLoaded: ((Deck) -> Void)?
     @ObservationIgnored var onQueueChanged: (() -> Void)?
+    /// Terminó la canción que cerraba la música (ver `finishWithCurrent`).
+    @ObservationIgnored var onFinalSongEnded: (() -> Void)?
+    /// El usuario empezó otra cosa mientras terminaba la última canción.
+    @ObservationIgnored var onFinalSongDropped: (() -> Void)?
 
     var deckA: Deck { audio.deckA }
     var deckB: Deck { audio.deckB }
@@ -97,7 +103,7 @@ final class Mixer {
                 self.onDeckLoaded?(deck)
                 if self.startWhenLoaded {
                     self.startWhenLoaded = false
-                    if !self.autopause, !self.isAnySounding, deck.status.isLoadedIdle {
+                    if !self.holdsNext, !self.isAnySounding, deck.status.isLoadedIdle {
                         deck.play()
                         self.lastActive = deck
                         self.onNowPlayingChanged?()
@@ -105,8 +111,8 @@ final class Mixer {
                 }
             }
             deck.nextStartsWithoutCrossfade = { [weak self, weak deck] in
-                // Con la pausa automática no entra ninguna canción: la que suena termina como siempre.
-                guard let self, let deck, !self.autopause else { return false }
+                // Con la pausa automática o el apagado por tiempo no entra ninguna canción: la que suena termina como siempre.
+                guard let self, let deck, !self.holdsNext else { return false }
                 return self.other(than: deck).song?.noCrossfadeIn == true
             }
             deck.onLoadFailed = { [weak self] song in
@@ -195,7 +201,7 @@ final class Mixer {
 
     private func startOther(than deck: Deck) {
         let next = other(than: deck)
-        guard !autopause else { return }
+        guard !holdsNext else { return }
         if next.status == .loading {
             startWhenLoaded = true
             return
@@ -270,11 +276,19 @@ final class Mixer {
     private func deckStopped() {
         let shouldContinue = continueAfterStop
         continueAfterStop = false
+        if let final = finalDeck, final.status == .empty {
+            // Se suelta en la siguiente vuelta: al saltar de canción, el aviso para arrancar el otro deck llega después de este.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.finalDeck === final else { return }
+                self.finalDeck = nil
+                self.onFinalSongEnded?()
+            }
+        }
         // Terminó la mezcla: la canción que queda vuelve poco a poco a su velocidad.
         audio.decks.filter { $0.status.isSounding }.forEach { $0.releaseTempoSync(over: 10) }
         loadPlayers()
         // Respaldo: si la canción terminó y el otro deck quedó listo sin arrancar, se arranca.
-        if shouldContinue, !autopause, !isAnySounding {
+        if shouldContinue, !holdsNext, !isAnySounding {
             if let ready = audio.decks.first(where: { $0.status.isLoadedIdle }) {
                 ready.play()
                 lastActive = ready
@@ -287,6 +301,27 @@ final class Mixer {
         onNowPlayingChanged?()
     }
 
+    // MARK: - Apagado por tiempo
+
+    /// Al terminar la canción actual no arranca ninguna: por la autopausa o por el apagado por tiempo.
+    var holdsNext: Bool { autopause || finalDeck != nil }
+
+    /// La canción que suena es la última: llega a su final y la música para. Devuelve false si no suena nada.
+    func finishWithCurrent() -> Bool {
+        startWhenLoaded = false
+        // En plena mezcla, la última es la que está entrando.
+        finalDeck = audio.decks.first { $0.status == .playing } ?? soundingDeck
+        return finalDeck != nil
+    }
+
+    func cancelFinish() { finalDeck = nil }
+
+    private func dropFinish() {
+        guard finalDeck != nil else { return }
+        finalDeck = nil
+        onFinalSongDropped?()
+    }
+
     // MARK: - Transporte
 
     func play() {
@@ -296,6 +331,8 @@ final class Mixer {
         let candidates: [Deck?] = isFirstPlay ? [deckA, deckB] : [lastActive, deckA, deckB]
         guard let deck = candidates.compactMap({ $0 }).first(where: { $0.status.isLoadedIdle }) else { return }
         isFirstPlay = false
+        // Reanudar la última canción no quita el apagado: la que arranca pasa a ser la última.
+        if finalDeck != nil { finalDeck = deck }
         deck.play()
         lastActive = deck
         onNowPlayingChanged?()
@@ -383,6 +420,7 @@ final class Mixer {
     func playNow(_ songs: [Song], auto: Bool = false) {
         guard !songs.isEmpty else { return }
         rememberForUndo("Reproducir ahora")
+        dropFinish()
         audio.decks.forEach { $0.clear() }
         queue = songs.map { QueueEntry(song: $0, auto: auto) }
         selection = []
@@ -397,6 +435,7 @@ final class Mixer {
     /// Deja el reproductor como recién abierto: corta lo que suena, vacía los dos decks y la cola.
     /// No se puede deshacer.
     func reset() {
+        dropFinish()
         startWhenLoaded = false
         continueAfterStop = false
         queue = []

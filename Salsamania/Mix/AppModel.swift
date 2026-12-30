@@ -190,6 +190,8 @@ final class AppModel {
     let appleMusic = AppleMusicReplacer()
     /// Canción que la biblioteca debe seleccionar y dejar a la vista al abrirse (nil si no hay ninguna pendiente).
     var libraryReveal: Int64?
+    /// Apagado de la música continua por tiempo.
+    let autoStop = AutoStop()
     /// Música continua: ajustes y tanda en curso.
     let continuous = ContinuousPlay()
     @ObservationIgnored private var refillScheduled = false
@@ -292,6 +294,7 @@ final class AppModel {
         settings.onChange = { [weak self] in self?.applySettings() }
         mixer.onNowPlayingChanged = { [weak self] in
             self?.updateNowPlaying()
+            self?.autoStop.musicChanged()
             self?.scheduleRefill()
             self?.schedulePendingDeletions()
             self?.lyrics.refresh()
@@ -313,9 +316,23 @@ final class AppModel {
         streamPreview.onError = { [weak self] message in self?.showToast(message, error: true) }
         continuous.onChange = { [weak self] in
             guard let self else { return }
+            self.autoStop.continuousChanged(enabled: self.continuous.enabled)
             // Al apagarla se van las automáticas que aún no han sonado; al encenderla, se rellena.
             if self.continuous.enabled { self.scheduleRefill() } else { self.mixer.removeAuto() }
         }
+        autoStop.isSounding = { [mixer] in mixer.isAnySounding }
+        autoStop.onExpire = { [mixer, continuous] in
+            let finishing = mixer.finishWithCurrent()
+            continuous.enabled = false
+            return finishing
+        }
+        autoStop.onResume = { [mixer, continuous] in
+            mixer.cancelFinish()
+            continuous.enabled = true
+        }
+        autoStop.onCancelFinish = { [mixer] in mixer.cancelFinish() }
+        mixer.onFinalSongEnded = { [autoStop] in autoStop.lastSongEnded() }
+        mixer.onFinalSongDropped = { [autoStop] in autoStop.setOn(false) }
         continuous.onAmbienceChange = { [weak self] in
             // Las automáticas pendientes eran del ambiente anterior: se cambian por las del nuevo.
             self?.mixer.removeAuto()
@@ -823,6 +840,7 @@ final class AppModel {
             guard let self else { return }
             self.audio.preview.stop()
             self.mixer.reset()
+            self.autoStop.restart()
             self.sessionPlays = []
             self.sessionStart = nil
             self.sessionName = ""
@@ -866,6 +884,7 @@ final class AppModel {
             guard let self else { return }
             self.audio.preview.stop()
             self.mixer.reset()
+            self.autoStop.restart()
             self.continuous.run = ContinuousMix.Run()
             self.sessionPlays = []
             self.sessionStart = nil

@@ -182,6 +182,7 @@ private struct UpNextStart: View {
     private var text: String {
         if mixer.isCrossfading { return "Después de la mezcla" }
         guard let playing = mixer.soundingDeck else { return "Lista para empezar" }
+        if mixer.finalDeck != nil { return "No entra: la música para antes" }
         if mixer.autopause { return "En espera por la autopausa" }
         return "Empieza en " + Song.format(seconds: Double(playing.shownUntilNext))
     }
