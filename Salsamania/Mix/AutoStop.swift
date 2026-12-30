@@ -171,7 +171,7 @@ final class AutoStop {
 
     static let unlimited = "Ilimitado"
 
-    /// Lo que muestra el control: «Ilimitado», el tiempo elegido o, en marcha, el que queda.
+    /// Lo que muestra el control (sin límite, el símbolo ∞ en lugar de la palabra): el tiempo elegido o, en marcha, el que queda.
     var label: String {
         switch phase {
         case .running: return Self.describe(minutes: minutesLeft)

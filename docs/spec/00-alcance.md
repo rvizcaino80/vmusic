@@ -77,4 +77,4 @@ Panel «Letra» (⌘7) con la letra de la canción del deck activo, sincronizada
 - Para a mano (botón, atajo o barra de menús), con el apagado por tiempo, cuando se acaba la música, si el Mac entra en reposo o si queda poco disco. Al parar a mano se recorta el final y el audio baja en los últimos 3 segundos.
 - Si la app se cierra de golpe, el archivo se puede ver hasta unos 15 segundos antes, y se avisa al volver a abrir.
 - Desde macOS 14.4 no pide permisos: solo captura su propia ventana.
-- El apagado por tiempo no tiene casilla: por defecto es «Ilimitado», elegir un tiempo o una hora lo activa y «Ilimitado» lo desactiva. No se recuerda al cerrar la app.
+- El apagado por tiempo no tiene casilla: por defecto es ilimitado (∞), elegir un tiempo o una hora lo activa y ∞ lo desactiva. No se recuerda al cerrar la app.

@@ -427,12 +427,10 @@ struct ModernMixBar: View {
 
     var body: some View {
         // Según se estrecha la ventana, los botones se quedan solo con su icono, se van Mezcla y Velocidad y,
-        // al final, la barra del volumen. El apagado por tiempo cede antes: el botón de alargar también está en su menú, y
-        // «Ilimitado» pasa a «∞».
+        // al final, la barra del volumen. El botón de alargar el tiempo cede antes: también está en su menú.
         ViewThatFits(in: .horizontal) {
             bar(compact: false)
             bar(compact: false, extend: false)
-            bar(compact: false, extend: false, short: true)
             bar(compact: true)
             bar(compact: true, steppers: false)
             bar(compact: true, steppers: false, extend: false)
@@ -441,7 +439,7 @@ struct ModernMixBar: View {
         .tint(theme.primary)
     }
 
-    private func bar(compact: Bool, steppers: Bool = true, extend: Bool = true, short: Bool = false, tight: Bool = false) -> some View {
+    private func bar(compact: Bool, steppers: Bool = true, extend: Bool = true, tight: Bool = false) -> some View {
         let mixer = model.mixer
         return HStack(spacing: tight ? 8 : 12) {
             Button {
@@ -563,7 +561,7 @@ struct ModernMixBar: View {
                 .foregroundStyle(Ink.fg.opacity(0.85))
                 .fixedSize()
                 .tip("Mientras suena música, la cola lleva siempre al final unas canciones del ambiente activo. Lo que añadas a mano queda delante. El número se cambia en Ajustes")
-            AutoStopControl(autoStop: model.autoStop, enabled: model.continuous.enabled, short: short || compact, showsExtend: extend)
+            AutoStopControl(autoStop: model.autoStop, enabled: model.continuous.enabled, showsExtend: extend)
         }
     }
 }
@@ -574,8 +572,6 @@ private struct AutoStopControl: View {
     let autoStop: AutoStop
     /// Solo sirve con la música continua encendida o mientras termina la última canción.
     let enabled: Bool
-    /// Sin sitio, «∞» en lugar de «Ilimitado».
-    let short: Bool
     let showsExtend: Bool
     @Environment(AppModel.self) private var model
 
@@ -587,7 +583,7 @@ private struct AutoStopControl: View {
                     Button("Alargar \(AutoStop.extensionMinutes) min") { autoStop.extend() }
                     Divider()
                 }
-                option(AutoStop.unlimited, selected: !autoStop.isOn) { autoStop.choose(nil) }
+                option("∞", selected: !autoStop.isOn) { autoStop.choose(nil) }.accessibilityLabel(AutoStop.unlimited)
                 Divider()
                 ForEach(AutoStop.presets, id: \.self) { minutes in
                     option(AutoStop.describe(minutes: minutes), selected: autoStop.choice == .minutes(minutes)) { autoStop.choose(.minutes(minutes)) }
@@ -600,7 +596,11 @@ private struct AutoStopControl: View {
                     // En azul mientras hay un tiempo puesto.
                     Image(systemName: "timer").font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(autoStop.isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.fg.opacity(0.85)))
-                    Text(short && !autoStop.isOn ? "∞" : autoStop.label).font(.gl(.body).weight(.medium).monospacedDigit()).lineLimit(1).fixedSize()
+                    if autoStop.isOn {
+                        Text(autoStop.label).font(.gl(.body).weight(.medium).monospacedDigit()).lineLimit(1).fixedSize()
+                    } else {
+                        Image(systemName: "infinity").font(.system(size: 15, weight: .semibold))
+                    }
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.5)
                 }
                 .contentShape(Rectangle())
@@ -626,7 +626,7 @@ private struct AutoStopControl: View {
 
     private var help: String {
         switch autoStop.phase {
-        case .off: return "La música continua no tiene límite. Elige un tiempo y, al cumplirse, termina la canción que suena y la música para"
+        case .off: return "Ilimitado: la música continua no para sola. Elige un tiempo y, al cumplirse, termina la canción que suena y la música para"
         case .waiting: return "El tiempo empieza a contar con la primera canción"
         case .running: return "Tiempo que queda. Al cumplirse, termina la canción que suena y la música para"
         case .finishing: return "Se cumplió el tiempo: la música para al terminar esta canción"
