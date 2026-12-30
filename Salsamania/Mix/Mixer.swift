@@ -78,6 +78,8 @@ final class Mixer {
     @ObservationIgnored var onLoadFailed: ((Song) -> Void)?
     /// Dice si hay que igualar el tempo durante la mezcla (ajuste del usuario).
     @ObservationIgnored var shouldMatchTempo: (() -> Bool)?
+    /// Dice si la app puede elegir una canción para una hora concreta (calendario). No limita lo que pone el usuario.
+    @ObservationIgnored var allowsAuto: ((Int64, Date) -> Bool)?
     @ObservationIgnored var onAudioError: (() -> Void)?
     @ObservationIgnored var onFinished: ((Song) -> Void)?
     @ObservationIgnored var onFirstPlay: ((Song) -> Void)?
@@ -191,12 +193,16 @@ final class Mixer {
     }
 
     private func fill(_ deck: Deck) {
-        guard deck.status == .empty, !queue.isEmpty else { return }
+        guard deck.status == .empty else { return }
+        // Última comprobación del calendario: la hora prevista pudo cambiar desde que se eligió la canción.
+        let start = nextStart
+        while let first = queue.first, first.auto, !isAllowed(first.song, at: start) { queue.removeFirst() }
+        guard !queue.isEmpty else { return }
         let entry = queue.removeFirst()
         selection.remove(entry.id)
         // La cola avanzó: lo guardado para deshacer ya no corresponde.
         clearUndo()
-        deck.load(entry.song, ignoreMarks: entry.ignoreMarks)
+        deck.load(entry.song, ignoreMarks: entry.ignoreMarks, auto: entry.auto)
     }
 
     private func startOther(than deck: Deck) {
@@ -391,6 +397,44 @@ final class Mixer {
         selection.subtract(removed)
     }
 
+    // MARK: - Calendario
+
+    private func isAllowed(_ song: Song, at date: Date) -> Bool { allowsAuto?(song.id, date) ?? true }
+
+    /// Segundos que le faltan a lo que está sonando (nil si no suena nada).
+    private var soundingRemaining: Double? { audio.decks.filter { $0.status.isSounding }.map(\.remaining).max() }
+
+    /// Hora aproximada a la que sonará la primera de la cola: después de lo que suena y de los decks en espera.
+    private var nextStart: Date {
+        let waiting = audio.decks.filter { !$0.status.isSounding }.compactMap(\.song).reduce(0.0) { $0 + SetBuilder.playSeconds($1) }
+        return Date().addingTimeInterval((soundingRemaining ?? 0) + waiting)
+    }
+
+    /// Hora aproximada a la que sonará lo que se añada ahora al final de la cola.
+    var queueEnd: Date { queue.reduce(nextStart) { $0.addingTimeInterval(SetBuilder.playSeconds($1.song)) } }
+
+    /// Quita las canciones automáticas que, a la hora en que les toca, ya no estarían en sus fechas.
+    func removeDisallowedAuto() {
+        guard allowsAuto != nil else { return }
+        let now = Date()
+        // A punto de mezclar, el deck en espera se deja como está: cambiarlo dejaría un silencio.
+        if soundingRemaining.map({ $0 > 40 }) ?? true {
+            for deck in audio.decks where deck.isAuto && deck.status == .ready {
+                if let song = deck.song, !isAllowed(song, at: now.addingTimeInterval(soundingRemaining ?? 0)) { deck.eject() }
+            }
+        }
+        var start = nextStart
+        var removed: Set<UUID> = []
+        for entry in queue {
+            if entry.auto, !isAllowed(entry.song, at: start) { removed.insert(entry.id) } else {
+                start.addTimeInterval(SetBuilder.playSeconds(entry.song))
+            }
+        }
+        guard !removed.isEmpty else { return }
+        queue.removeAll { removed.contains($0.id) }
+        selection.subtract(removed)
+    }
+
     /// Una canción automática que el usuario mueve a mano pasa a ser suya: ya no se reemplaza ni cuenta como automática.
     private func claim(_ entries: [QueueEntry], where moved: (QueueEntry) -> Bool) -> [QueueEntry] {
         entries.map { entry in
@@ -555,7 +599,7 @@ final class Mixer {
         guard !restoring else { return }
         var items: [[String: Any]] = []
         for deck in audio.decks {
-            if let song = deck.song { items.append(["id": Int(song.id), "full": false]) }
+            if let song = deck.song { items.append(["id": Int(song.id), "full": false, "auto": deck.isAuto]) }
         }
         items += queue.map { ["id": Int($0.song.id), "full": $0.ignoreMarks, "auto": $0.auto] }
         UserDefaults.standard.set(items, forKey: Self.savedKey)
@@ -566,7 +610,10 @@ final class Mixer {
         guard queue.isEmpty, let items = UserDefaults.standard.array(forKey: Self.savedKey) as? [[String: Any]] else { return 0 }
         let entries: [QueueEntry] = items.compactMap { item in
             guard let id = item["id"] as? Int, let song = lookup(Int64(id)) else { return nil }
-            return QueueEntry(song: song, ignoreMarks: item["full"] as? Bool ?? false, auto: item["auto"] as? Bool ?? false)
+            let auto = item["auto"] as? Bool ?? false
+            // La app pudo cerrarse otro día: las automáticas que ya no están en sus fechas no vuelven.
+            if auto, !isAllowed(song, at: Date()) { return nil }
+            return QueueEntry(song: song, ignoreMarks: item["full"] as? Bool ?? false, auto: auto)
         }
         guard !entries.isEmpty else { return 0 }
         restoring = true

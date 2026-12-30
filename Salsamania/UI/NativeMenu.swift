@@ -107,4 +107,23 @@ extension AppModel {
         })
         return .submenu("Agregar a playlist", items)
     }
+
+    /// Fechas en las que la música automática puede elegir estas canciones. Un ✓ marca las que ya tienen todas.
+    func calendarMenu(songIDs: [Int64]) -> MenuEntry {
+        var items: [MenuEntry] = calendar.rules.map { rule in
+            let all = songIDs.allSatisfy(rule.songIDs.contains)
+            return .action((all ? "✓ " : "") + rule.label) { [weak self] in
+                if all { self?.calendar.remove(songIDs, from: rule.id) } else { self?.calendar.add(songIDs, start: rule.start, end: rule.end) }
+            }
+        }
+        if !items.isEmpty { items.append(.divider) }
+        items.append(.action("Elegir otras fechas") { [weak self] in
+            self?.calendarSongs = songIDs
+            self?.panel = .automations
+        })
+        if songIDs.contains(where: { calendar.rule(for: $0) != nil }) {
+            items.append(.action("Quitar sus fechas") { [weak self] in self?.calendar.clear(songIDs) })
+        }
+        return .submenu("Sonar solo en estas fechas", items)
+    }
 }

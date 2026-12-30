@@ -318,6 +318,16 @@ struct EditPanel: View {
                             HelpIcon(text: "Los ambientes marcados no eligen esta canción en la música continua ni en la Autosesión. Puedes seguir poniéndola a mano.")
                         }
                     }
+                    if let dates = model.calendar.rule(for: song.id) {
+                        Section {
+                            LabeledContent("Suena sola en estas fechas") {
+                                HStack(spacing: 6) {
+                                    Text(dates.label).multilineTextAlignment(.trailing)
+                                    HelpIcon(text: "Fuera de estas fechas la música automática no la elige; a mano puedes ponerla siempre. Se cambian en Automatizaciones, en «Calendario».")
+                                }
+                            }
+                        }
+                    }
                     Section {
                         if let loudness = song.loudness {
                             LabeledContent("Volumen") {

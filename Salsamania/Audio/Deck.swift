@@ -77,6 +77,8 @@ final class Deck {
     @ObservationIgnored private var loadToken = 0
     @ObservationIgnored private var countedPlay = false
     @ObservationIgnored private var ignoreMarks = false
+    /// La canción la puso la música continua, no el usuario.
+    @ObservationIgnored private(set) var isAuto = false
     @ObservationIgnored private var fadeStartSec: Double?
     @ObservationIgnored private var fadeEndAt: Double = 0
     @ObservationIgnored private var fadeLength: Double = 1
@@ -174,12 +176,13 @@ final class Deck {
 
     // MARK: - Carga
 
-    func load(_ song: Song, ignoreMarks: Bool = false) {
+    func load(_ song: Song, ignoreMarks: Bool = false, auto: Bool = false) {
         unload(notify: false)
         loadToken += 1
         let token = loadToken
         self.song = song
         self.ignoreMarks = ignoreMarks
+        isAuto = auto
         speedAdded = song.speed
         status = .loading
         loadError = nil

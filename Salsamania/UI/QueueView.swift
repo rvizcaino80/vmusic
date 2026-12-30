@@ -314,6 +314,7 @@ private struct QueueRow: View {
                 .action("Compartir", enabled: SharedSong(song: entry.song) != nil) { model.shareSongCard(entry.song) },
                 .divider,
                 model.playlistMenu(songIDs: chosen),
+                model.calendarMenu(songIDs: chosen),
             ]
         }
         .id(entry.id)

@@ -83,6 +83,7 @@ final class Database {
             CREATE TABLE IF NOT EXISTS PlayHistory (id INTEGER PRIMARY KEY AUTOINCREMENT,
               songId INTEGER NOT NULL REFERENCES Songs(id) ON DELETE CASCADE, playedAt \(now))
             """)
+        try SongCalendar.createTables(in: db)
     }
 
     private func migrate() throws {
@@ -398,6 +399,10 @@ final class Database {
                 SELECT ?, tagId, ?, ? FROM SongTags WHERE songId = ? AND tagId <> ?
                 """, [kept, now, now, id, Tag.recentID])
             try db.execute("UPDATE PlayHistory SET songId = ? WHERE songId = ?", [kept, id])
+            // Si la conservada ya tenía sus propias fechas en el calendario, mandan esas.
+            try db.execute("""
+                UPDATE DateRuleSongs SET songId = ? WHERE songId = ? AND NOT EXISTS (SELECT 1 FROM DateRuleSongs WHERE songId = ?)
+                """, [kept, id, kept])
             try db.execute("""
                 UPDATE Songs SET playCount = playCount + COALESCE((SELECT playCount FROM Songs WHERE id = ?), 0), updatedAt = ? WHERE id = ?
                 """, [id, now, kept])

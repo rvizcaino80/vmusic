@@ -56,6 +56,9 @@ final class DuplicatesTests: XCTestCase {
                     "INSERT INTO SongTags VALUES (1, 10, '', ''), (2, 10, '', ''), (2, 20, '', ''), (2, \(Tag.recentID), '', '')",
                     "INSERT INTO PlaylistSongs VALUES (1, 2, 5, ''), (2, 1, 0, ''), (2, 2, 1, '')",
                     "INSERT INTO PlayHistory VALUES (2)"] { try db.execute(sql) }
+        try SongCalendar.createTables(in: db)
+        let calendar = SongCalendar(db: db)
+        calendar.add([2], start: 1231, end: 1231)
 
         try Database.mergeSong(id: 2, into: 1, in: db)
 
@@ -64,5 +67,7 @@ final class DuplicatesTests: XCTestCase {
         XCTAssertEqual(try db.query("SELECT playlistId, songId, \"order\" FROM PlaylistSongs ORDER BY playlistId")
             .map { [$0.int("playlistId"), $0.int("songId"), $0.int("order")] }, [[1, 1, 5], [2, 1, 0]])
         XCTAssertEqual(try db.query("SELECT songId FROM PlayHistory").compactMap { $0.int("songId") }, [1])
+        calendar.reload()
+        XCTAssertEqual(calendar.rules.map(\.songIDs), [[1]])
     }
 }
