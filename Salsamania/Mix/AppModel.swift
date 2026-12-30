@@ -192,6 +192,11 @@ final class AppModel {
     var libraryReveal: Int64?
     /// Música continua: ajustes y tanda en curso.
     let continuous = ContinuousPlay()
+    /// Fechas en las que la música automática puede elegir ciertas canciones.
+    let calendar: SongCalendar
+    /// Canciones a las que el calendario debe ponerles fechas (nil si no se ha pedido desde la biblioteca o la cola).
+    var calendarSongs: [Int64]?
+    @ObservationIgnored private var calendarTimer: Timer?
     @ObservationIgnored private var refillScheduled = false
     /// Canciones que ya sonaron desde que se abrió la app, en orden (la más reciente al final).
     private(set) var sessionPlays: [SessionPlay] = []
@@ -248,6 +253,7 @@ final class AppModel {
         db = try Database()
         audio = AudioCore(settings: settings)
         library = Library(db: db, settings: settings)
+        calendar = SongCalendar(db: db.db)
         mixer = Mixer(audio: audio)
         downloads = DownloadManager()
         downloads.model = self
@@ -289,6 +295,13 @@ final class AppModel {
             self?.showToast("No hay salida de audio disponible. Revisa el dispositivo en Ajustes.", error: true)
         }
         library.onError = { [weak self] error in self?.report(error) }
+        calendar.onError = { [weak self] error in self?.report(error) }
+        calendar.onChange = { [weak self] in self?.applyCalendar() }
+        mixer.allowsAuto = { [calendar] id, date in calendar.allows(id, at: date) }
+        // En pausa la hora prevista de cada canción se va corriendo sin que nada avise.
+        let calendarCheck = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.applyCalendar() }
+        RunLoop.main.add(calendarCheck, forMode: .common)
+        calendarTimer = calendarCheck
         settings.onChange = { [weak self] in self?.applySettings() }
         mixer.onNowPlayingChanged = { [weak self] in
             self?.updateNowPlaying()
@@ -303,6 +316,7 @@ final class AppModel {
         }
         library.onReload = { [weak self] in
             guard let self else { return }
+            self.calendar.reload()
             self.scheduleTitleRefresh()
             self.remote.libraryChanged()
             // Lo que está en la cola y en los decks son copias: se ponen al día con cada recarga.
@@ -719,6 +733,12 @@ final class AppModel {
 
     // MARK: - Música continua
 
+    /// Saca las automáticas que se salen de sus fechas y repone el hueco.
+    private func applyCalendar() {
+        mixer.removeDisallowedAuto()
+        scheduleRefill()
+    }
+
     /// Revisa en la siguiente vuelta del hilo principal si hay que rellenar la cola. Se pide desde
     /// varios avisos del mezclador (incluido el cambio de la propia cola), así que se agrupan.
     private func scheduleRefill() {
@@ -736,6 +756,7 @@ final class AppModel {
     /// Sin nada sonando no añade: así no rellena al abrir la app ni tras una nueva sesión.
     private func refillQueue() {
         guard continuous.enabled, !Self.isTestRun else { return }
+        mixer.removeDisallowedAuto()
         let missing = settings.continuousAhead - mixer.autoCount
         if missing < 0 { mixer.removeAuto(keeping: settings.continuousAhead) }
         guard missing > 0, mixer.isAnySounding else { return }
@@ -772,34 +793,41 @@ final class AppModel {
     }
 
     /// Elige las siguientes `count` canciones del ambiente activo, sin lo que está en los decks o en la cola.
+    /// Van de una en una porque el calendario depende de la hora a la que sonará cada una.
     private func pickForAmbience(count: Int) -> [Song] {
         let ambience = continuous.active
         let weights = weights(of: ambience)
         let inUse = Set(audio.decks.compactMap { $0.song?.id }).union(mixer.queue.map(\.song.id))
-        let eligible = library.songs.filter {
+        var eligible = library.songs.filter {
             !inUse.contains($0.id) && !ambience.excludes($0.id) && !library.missingFiles.contains($0.id) && fits($0, exclusive: ambience.exclusive, weights: weights)
-        }
+        }.shuffled()
 
         // La primera tanda sigue con la etiqueta de lo que suena, si esa etiqueta tiene peso.
         let current = mixer.soundingDeck?.song
         let startTag = current?.tags.map(\.id).first { (weights[$0] ?? 0) > 0 }
-        let previous = mixer.queue.last?.song ?? mixer.upNextDeck?.song ?? current
-        var run = continuous.run
+        var previous = mixer.queue.last?.song ?? mixer.upNextDeck?.song ?? current
+        var start = mixer.queueEnd
 
         // Primero lo que no ha sonado en la sesión; si no alcanza, se permite repetir empezando por lo más antiguo.
-        let playedOrder = sessionPlays.map(\.songID)
-        let played = Set(playedOrder)
-        var picked = ContinuousMix.pick(count: count, from: eligible.filter { !played.contains($0.id) }.shuffled(), sizes: weights,
-                                        run: &run, startTag: startTag, lastArtists: Set(previous?.artists.map(\.id) ?? []))
-        if picked.count < count {
-            var position: [Int64: Int] = [:]
-            for (index, id) in playedOrder.enumerated() { position[id] = index }
-            let replay = eligible.filter { played.contains($0.id) }.sorted { (position[$0.id] ?? 0) < (position[$1.id] ?? 0) }
-            picked += ContinuousMix.pick(count: count - picked.count, from: replay, sizes: weights,
-                                         run: &run, startTag: startTag, lastArtists: Set((picked.last ?? previous)?.artists.map(\.id) ?? []),
-                                         preferLeastPlayed: false)
+        var position: [Int64: Int] = [:]
+        for (index, play) in sessionPlays.enumerated() { position[play.songID] = index }
+        var picked: [Song] = []
+        while picked.count < count {
+            let allowed = eligible.filter { calendar.allows($0.id, at: start) }
+            let artists = Set(previous?.artists.map(\.id) ?? [])
+            var next = ContinuousMix.pick(count: 1, from: allowed.filter { position[$0.id] == nil }, sizes: weights,
+                                          run: &continuous.run, startTag: startTag, lastArtists: artists)
+            if next.isEmpty {
+                let replay = allowed.filter { position[$0.id] != nil }.sorted { (position[$0.id] ?? 0) < (position[$1.id] ?? 0) }
+                next = ContinuousMix.pick(count: 1, from: replay, sizes: weights, run: &continuous.run, startTag: startTag,
+                                          lastArtists: artists, preferLeastPlayed: false)
+            }
+            guard let song = next.first else { break }
+            picked.append(song)
+            eligible.removeAll { $0.id == song.id }
+            previous = song
+            start.addTimeInterval(SetBuilder.playSeconds(song))
         }
-        continuous.run = run
         return picked
     }
 
@@ -810,7 +838,7 @@ final class AppModel {
         // Se comprueba antes de preguntar: no tiene sentido vaciar todo si el ambiente no puede poner nada.
         let weights = weights(of: ambience)
         let hasSongs = library.songs.contains { song in
-            !ambience.excludes(song.id) && !library.missingFiles.contains(song.id) && song.tags.contains { (weights[$0.id] ?? 0) > 0 }
+            !ambience.excludes(song.id) && calendar.allows(song.id) && !library.missingFiles.contains(song.id) && song.tags.contains { (weights[$0.id] ?? 0) > 0 }
                 && fits(song, exclusive: ambience.exclusive, weights: weights)
         }
         guard hasSongs else {

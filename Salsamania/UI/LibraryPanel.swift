@@ -349,6 +349,7 @@ struct LibraryPanel: View {
                 model.closePanelAfterAdding()
             },
             model.playlistMenu(songIDs: chosen.map(\.id)),
+            model.calendarMenu(songIDs: chosen.map(\.id)),
         ]
         if chosen.count > 1 {
             entries += [.divider, .action("Editar \(chosen.count) canciones") { model.panel = .batch(chosen.map(\.id)) }]
