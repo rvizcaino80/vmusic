@@ -68,3 +68,12 @@ Panel «Letra» (⌘7) con la letra de la canción del deck activo, sincronizada
 - **Diferencias con el spec**: la banda de ±30 s se centra en el desfase global más votado; las anclas fuera de orden se descartan quedándose con la secuencia creciente más larga; el error de la corrección por tramos es la mediana del error de cada ancla frente a sus vecinas; una letra sin tiempos y sin alineador recibe los tiempos de lo transcrito; el inicio de una línea descarta la primera palabra cuando el transcriptor la adelantó (pasa a menudo con Whisper sobre la mezcla); y el error de la recta deja fuera las anclas a más de 1 s, si son como mucho el 20 %.
 - **Medido el 2026-12-21** con 10 canciones de la biblioteca (sin separación de voz): 9 corregidas, 1 sin corregir; 10–30 s por canción de 3–5 min. Falta comparar con tiempos marcados a mano.
 - **Fuera (v1)**: karaoke palabra por palabra, traducción y edición de líneas.
+
+## Añadido el 2026-12-30: grabar la sesión en video
+
+- «Grabar video» en la barra de título y ⇧⌘R. Pide nombre y carpeta, lleva la ventana al mayor 16:9 que cabe, cuenta 3 segundos y graba. Al terminar, la ventana vuelve a su tamaño.
+- Sale la ventana tal como se ve, sin la barra de título, el cursor ni nada de la grabación. MP4 de 1920 × 1080, 30 cuadros por segundo, H.264 y AAC.
+- El sonido se toma antes del volumen y del silencio de la app, y sin la pre-escucha.
+- Para a mano (botón, atajo o barra de menús), con el apagado por tiempo, cuando se acaba la música, si el Mac entra en reposo o si queda poco disco. Al parar a mano se recorta el final y el audio baja en los últimos 3 segundos.
+- Si la app se cierra de golpe, el archivo se puede ver hasta unos 15 segundos antes, y se avisa al volver a abrir.
+- Desde macOS 14.4 no pide permisos: solo captura su propia ventana.
