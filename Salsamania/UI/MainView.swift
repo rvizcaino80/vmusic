@@ -73,6 +73,7 @@ struct MainView: View {
                 if let dialog = model.dialog {
                     DialogOverlay(dialog: dialog, model: model).id(dialog.id).transition(.opacity)
                 }
+                if let number = model.recording.countdown { RecordingCountdown(number: number).transition(.identity) }
             }
             .animation(.easeOut(duration: 0.16), value: model.dialog?.id)
             .animation(.easeOut(duration: 0.16), value: model.shareCard?.id)

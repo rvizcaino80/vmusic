@@ -60,6 +60,7 @@ struct AppDialog: Identifiable {
     /// Casilla opcional bajo el campo de texto; las acciones leen su valor al ejecutarse.
     var check: DialogCheck?
     var actions: [Action]
+    var cancelTitle = "Cancelar"
 }
 
 /// Casilla de un diálogo. Es una clase para que la acción lea el valor elegido.
@@ -90,6 +91,8 @@ final class AppModel {
     let analyzer = Analyzer()
     /// Letras sincronizadas con el audio de cada canción.
     let lyrics = LyricsStore()
+    /// Grabación de la sesión en video.
+    let recording = RecordingController()
     /// Página de control desde el teléfono, servida en la red local.
     let remote = RemoteControl()
 
@@ -264,10 +267,12 @@ final class AppModel {
         lyrics.model = self
         appleMusic.model = self
         remote.model = self
+        recording.model = self
         mixer.shouldMatchTempo = { [settings] in settings.matchTempo }
 
         mixer.onFinished = { [weak self] song in
             self?.recordHistory(song)
+            self?.recording.songEnded()
             self?.schedulePendingDeletions()
         }
         mixer.onFirstPlay = { [weak self] song in
@@ -344,6 +349,7 @@ final class AppModel {
             mixer.cancelFinish()
             continuous.enabled = true
         }
+        autoStop.onFinished = { [recording] in recording.autoStopFinished() }
         autoStop.onCancelFinish = { [mixer] in mixer.cancelFinish() }
         mixer.onFinalSongEnded = { [autoStop] in autoStop.lastSongEnded() }
         mixer.onFinalSongDropped = { [autoStop] in autoStop.setOn(false) }
@@ -508,6 +514,31 @@ final class AppModel {
                 (9, { [weak self] in self?.library.selectAllArtists() }),
             ]
             for (delay, step) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: step) }
+        }
+        // -testMute YES: sin sonido por los altavoces.
+        // -testRestore YES: recupera la cola guardada en las preferencias.
+        // -testRecord ruta: graba en ese archivo. Con -testRecordSeconds N para «a mano»; con -testAutoStop N, por el apagado
+        // a los N minutos; sin ninguno, cuando se acabe la música. Al terminar anota el resultado y cierra la app.
+        if args.bool(forKey: "testMute") { audio.isMuted = true }
+        if args.bool(forKey: "testRestore") { _ = mixer.restoreSaved { [library] in library.song($0) } }
+        if let path = args.string(forKey: "testRecord") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                guard let self else { return }
+                let minutes = args.integer(forKey: "testAutoStop"), seconds = args.double(forKey: "testRecordSeconds")
+                if minutes > 0 {
+                    self.autoStop.choose(.minutes(minutes))
+                    self.autoStop.setOn(true)
+                }
+                self.recording.start(file: URL(fileURLWithPath: path))
+                if seconds > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { self.recording.toggle() } }
+                let watch = Timer(timeInterval: 1, repeats: true) { _ in
+                    guard !self.recording.isBusy, let dialog = self.dialog else { return }
+                    AudioLog.write("Prueba de grabación: \(dialog.title) · \(dialog.message ?? "")")
+                    self.dialog = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { NSApp.terminate(nil) }
+                }
+                RunLoop.main.add(watch, forMode: .common)
+            }
         }
         guard let logPath = args.string(forKey: "testLog") else { return }
         FileManager.default.createFile(atPath: logPath, contents: nil)
@@ -1105,7 +1136,10 @@ final class AppModel {
 
     private func observePower() {
         let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.rememberSounding() }
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.recording.willSleep()
+            self?.rememberSounding()
+        }
         workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.resumeAfterInterruption() }
     }
 

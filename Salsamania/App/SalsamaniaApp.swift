@@ -59,6 +59,8 @@ struct SalsamaniaApp: App {
                 Divider()
                 Button("Adelantar la letra 0,5 s") { model?.nudgeLyrics(by: -LyricsStore.offsetStep) }.keyboardShortcut("[", modifiers: .command)
                 Button("Atrasar la letra 0,5 s") { model?.nudgeLyrics(by: LyricsStore.offsetStep) }.keyboardShortcut("]", modifiers: .command)
+                Divider()
+                Button(model?.recording.isBusy == true ? "Detener la grabación" : "Grabar video…") { model?.recording.toggle() }.keyboardShortcut("r", modifiers: [.command, .shift])
             }
             CommandMenu("Ir") {
                 Button("Biblioteca") { model?.requestPanel(.library) }.keyboardShortcut("1", modifiers: .command)
@@ -86,6 +88,7 @@ struct SalsamaniaApp: App {
             KeyboardMonitor.shared.install(model: created)
             delegate.notch = NotchHUDController(model: created)
             Updater.shared.start()
+            if let window = NSApp.windows.first(where: { $0.title == "Salsamanía" && !($0 is NSPanel) }) { created.recording.install(window: window) }
         } catch {
             startupError = error.localizedDescription
         }
@@ -103,6 +106,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     private var pendingFiles: [URL] = []
+
+    #if DEBUG
+    /// Las pruebas no aparecen en el Dock ni se ponen delante de lo que el usuario está haciendo.
+    /// Con -testBack YES la ventana queda detrás de todas las demás.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let unitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        guard unitTests || UserDefaults.standard.bool(forKey: "testBack") else { return }
+        NSApp.setActivationPolicy(unitTests ? .prohibited : .accessory)
+        for name in [NSWindow.didUpdateNotification, NSWindow.didChangeOcclusionStateNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let window = note.object as? NSWindow, window.title == "Salsamanía", self?.sentBack.contains(window.windowNumber) == false else { return }
+                self?.sentBack.insert(window.windowNumber)
+                if unitTests { window.orderOut(nil) } else {
+                    window.ignoresMouseEvents = true
+                    window.orderBack(nil)
+                }
+            }
+        }
+    }
+    private var sentBack: Set<Int> = []
+    #endif
     /// «Ahora suena» junto al notch.
     var notch: NotchHUDController?
 
@@ -122,7 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Con descargas en curso se pregunta antes de cerrar: al salir se pierden la que está a medias y las que esperan.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, model.downloads.activeCount > 0 else { return .terminateNow }
+        guard let model else { return .terminateNow }
+        guard model.downloads.activeCount > 0 else { return closeRecording(model) }
         let count = model.downloads.activeCount
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -131,7 +156,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Seguir descargando")
         alert.addButton(withTitle: "Cerrar de todos modos")
         // El primer botón (el que responde a Intro) es el que no pierde nada.
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : closeRecording(model)
+    }
+
+    /// Si se está grabando un video, la app espera a que el archivo quede bien cerrado.
+    private func closeRecording(_ model: AppModel) -> NSApplication.TerminateReply {
+        model.recording.finishBeforeQuitting { NSApp.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -196,6 +226,11 @@ final class KeyboardMonitor {
             let window = event.window
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let editing = self.isEditingText(in: window)
+            // Durante la cuenta regresiva de una grabación: Esc la cancela y el resto de teclas no actúa.
+            if model.recording.countdown != nil {
+                if event.keyCode == 53 { model.recording.cancelCountdown() }
+                return event.keyCode == 53 || !flags.contains(.command) ? nil : event
+            }
             // Con «Marcar tempo» abierto: Esc lo cierra, la barra espaciadora marca un golpe y el resto no actúa.
             if model.tapTempoSongID != nil, model.dialog == nil {
                 if event.keyCode == 53 {

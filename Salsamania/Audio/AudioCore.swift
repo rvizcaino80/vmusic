@@ -127,6 +127,10 @@ final class MasterBus {
         engine.connect(limiter, to: engine.mainMixerNode, format: format)
     }
 
+    /// Copia de lo que sale del limitador, antes del volumen y del silencio de la app (para grabar). No cambia lo que se oye.
+    func installTap(_ block: @escaping AVAudioNodeTapBlock) { limiter.installTap(onBus: 0, bufferSize: 2048, format: nil, block: block) }
+    func removeTap() { limiter.removeTap(onBus: 0) }
+
     var limiterEnabled: Bool {
         get { !limiter.bypass }
         set { limiter.bypass = !newValue }
@@ -171,6 +175,9 @@ final class AudioCore {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var deviceChangeToken = 0
+    /// Cuánto baja la salida entera por la pre-escucha mientras se graba.
+    @ObservationIgnored private var previewDucking: Float = 1
+    @ObservationIgnored private var isRecording = false
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -215,6 +222,21 @@ final class AudioCore {
         }
     }
 
+    func startRecording(_ receive: @escaping AVAudioNodeTapBlock) {
+        guard !isRecording else { return }
+        isRecording = true
+        bus.installTap(receive)
+        main.start()
+        updateDucking()
+    }
+
+    func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        bus.removeTap()
+        updateDucking()
+    }
+
     private func devicesChanged() {
         // CoreAudio avisa varias veces seguidas; se aplica una sola vez cuando se calma.
         deviceChangeToken += 1
@@ -248,7 +270,7 @@ final class AudioCore {
     /// La ganancia va con el cuadrado del deslizador: así la mitad del recorrido suena a «la mitad», y no casi igual que el máximo.
     private func applyVolume() {
         let level = min(1, max(0, volume))
-        main.engine.mainMixerNode.outputVolume = muted || isMuted ? 0 : Float(level * level)
+        main.engine.mainMixerNode.outputVolume = muted || isMuted ? 0 : Float(level * level) * previewDucking
     }
 
     func applyBaseSpeed() { decks.forEach { $0.applyRate() } }
@@ -274,7 +296,10 @@ final class AudioCore {
     private func updateDucking() {
         let shared = main.deviceID != nil && main.deviceID == cue.deviceID
         let multiplier: Float = (preview.isPlaying && shared) ? 0.2 : 1
-        decks.forEach { $0.duckMultiplier = multiplier }
+        // Grabando, la música baja después del punto del que sale el video: así la pre-escucha no se nota en él.
+        decks.forEach { $0.duckMultiplier = isRecording ? 1 : multiplier }
+        previewDucking = isRecording ? multiplier : 1
+        applyVolume()
     }
 }
 

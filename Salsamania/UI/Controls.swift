@@ -473,13 +473,13 @@ struct DialogOverlay: View {
                     // Varias opciones: una debajo de otra, a todo el ancho.
                     VStack(spacing: 8) {
                         ForEach(dialog.actions) { action in button(action).frame(maxWidth: .infinity) }
-                        Button { model.dialog = nil } label: { Text("Cancelar").frame(maxWidth: .infinity) }
+                        Button { model.dialog = nil } label: { Text(dialog.cancelTitle).frame(maxWidth: .infinity) }
                     }
                     .padding(.top, 2)
                 } else {
                     HStack(spacing: 8) {
                         Spacer()
-                        Button("Cancelar") { model.dialog = nil }
+                        Button(dialog.cancelTitle) { model.dialog = nil }
                         ForEach(dialog.actions) { action in button(action) }
                     }
                     .padding(.top, 2)
