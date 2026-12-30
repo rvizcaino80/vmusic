@@ -352,7 +352,7 @@ final class AppModel {
         autoStop.onFinished = { [recording] in recording.autoStopFinished() }
         autoStop.onCancelFinish = { [mixer] in mixer.cancelFinish() }
         mixer.onFinalSongEnded = { [autoStop] in autoStop.lastSongEnded() }
-        mixer.onFinalSongDropped = { [autoStop] in autoStop.setOn(false) }
+        mixer.onFinalSongDropped = { [autoStop] in autoStop.choose(nil) }
         continuous.onAmbienceChange = { [weak self] in
             // Las automáticas pendientes eran del ambiente anterior: se cambian por las del nuevo.
             self?.mixer.removeAuto()
@@ -525,10 +525,7 @@ final class AppModel {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
                 guard let self else { return }
                 let minutes = args.integer(forKey: "testAutoStop"), seconds = args.double(forKey: "testRecordSeconds")
-                if minutes > 0 {
-                    self.autoStop.choose(.minutes(minutes))
-                    self.autoStop.setOn(true)
-                }
+                if minutes > 0 { self.autoStop.choose(.minutes(minutes)) }
                 // -testLook YES: además, fotos de la ventana en cada paso. -testQuit N: cierra la app a los N segundos, grabando.
                 if args.bool(forKey: "testLook") { self.recording.testLook(String(path.dropLast(4))) } else { self.recording.start(file: URL(fileURLWithPath: path)) }
                 let quit = args.double(forKey: "testQuit")
@@ -541,6 +538,33 @@ final class AppModel {
                 }
                 RunLoop.main.add(watch, forMode: .common)
             }
+        }
+        // -testAutoStopLook base: fotos del apagado por tiempo, ilimitado y en marcha, en oscuro, claro y ventana estrecha.
+        if let base = args.string(forKey: "testAutoStopLook") {
+            let steps: [(String, () -> Void)] = [
+                ("oscuro-ilimitado", { self.settings.modernScheme = "dark" }),
+                ("oscuro-esperando", { self.autoStop.choose(.minutes(60)) }),
+                ("oscuro-contando", { self.mixer.play() }),
+                ("claro-contando", { self.settings.modernScheme = "light" }),
+                ("claro-ilimitado", { self.autoStop.choose(nil) }),
+                ("claro-sin-continua", { self.continuous.enabled = false }),
+                ("claro-ancha", {
+                    self.continuous.enabled = true
+                    self.recording.testResize(width: 1728)
+                }),
+                ("estrecha-ilimitado", {
+                    self.continuous.enabled = true
+                    self.recording.testResize(width: 1000)
+                }),
+                ("estrecha-contando", { self.autoStop.choose(.minutes(90)) }),
+            ]
+            for (n, step) in steps.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(n) * 3.5) {
+                    step.1()
+                    self.recording.shoot("\(base)-\(n)-\(step.0).png", after: 1.5)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5 + Double(steps.count) * 3.5) { NSApp.terminate(nil) }
         }
         guard let logPath = args.string(forKey: "testLog") else { return }
         FileManager.default.createFile(atPath: logPath, contents: nil)

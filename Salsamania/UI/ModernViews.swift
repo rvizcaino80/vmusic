@@ -427,10 +427,12 @@ struct ModernMixBar: View {
 
     var body: some View {
         // Según se estrecha la ventana, los botones se quedan solo con su icono, se van Mezcla y Velocidad y,
-        // al final, la barra del volumen. El botón de alargar el tiempo cede antes: también está en su menú.
+        // al final, la barra del volumen. El apagado por tiempo cede antes: el botón de alargar también está en su menú, y
+        // «Ilimitado» pasa a «∞».
         ViewThatFits(in: .horizontal) {
             bar(compact: false)
             bar(compact: false, extend: false)
+            bar(compact: false, extend: false, short: true)
             bar(compact: true)
             bar(compact: true, steppers: false)
             bar(compact: true, steppers: false, extend: false)
@@ -439,7 +441,7 @@ struct ModernMixBar: View {
         .tint(theme.primary)
     }
 
-    private func bar(compact: Bool, steppers: Bool = true, extend: Bool = true, tight: Bool = false) -> some View {
+    private func bar(compact: Bool, steppers: Bool = true, extend: Bool = true, short: Bool = false, tight: Bool = false) -> some View {
         let mixer = model.mixer
         return HStack(spacing: tight ? 8 : 12) {
             Button {
@@ -561,33 +563,32 @@ struct ModernMixBar: View {
                 .foregroundStyle(Ink.fg.opacity(0.85))
                 .fixedSize()
                 .tip("Mientras suena música, la cola lleva siempre al final unas canciones del ambiente activo. Lo que añadas a mano queda delante. El número se cambia en Ajustes")
-            AutoStopControl(autoStop: model.autoStop, enabled: model.continuous.enabled, showsExtend: extend)
+            AutoStopControl(autoStop: model.autoStop, enabled: model.continuous.enabled, short: short || compact, showsExtend: extend)
         }
     }
 }
 
 
-/// Apagado de la música continua por tiempo: casilla, tiempo (menú) y, en marcha, un botón para alargarlo.
+/// Apagado de la música continua por tiempo: un menú, ilimitado mientras no se elija un tiempo, y, en marcha, un botón para alargarlo.
 private struct AutoStopControl: View {
     let autoStop: AutoStop
     /// Solo sirve con la música continua encendida o mientras termina la última canción.
     let enabled: Bool
+    /// Sin sitio, «∞» en lugar de «Ilimitado».
+    let short: Bool
     let showsExtend: Bool
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let usable = enabled || autoStop.isOn
         HStack(spacing: 6) {
-            Toggle(isOn: Binding(get: { autoStop.isOn }, set: { autoStop.setOn($0) })) {
-                Image(systemName: "timer").font(.system(size: 13, weight: .semibold))
-            }
-            .toggleStyle(CheckToggleStyle())
-            .accessibilityLabel("Apagar la música continua por tiempo")
             Menu {
                 if autoStop.canExtend {
                     Button("Alargar \(AutoStop.extensionMinutes) min") { autoStop.extend() }
                     Divider()
                 }
+                option(AutoStop.unlimited, selected: !autoStop.isOn) { autoStop.choose(nil) }
+                Divider()
                 ForEach(AutoStop.presets, id: \.self) { minutes in
                     option(AutoStop.describe(minutes: minutes), selected: autoStop.choice == .minutes(minutes)) { autoStop.choose(.minutes(minutes)) }
                 }
@@ -596,13 +597,16 @@ private struct AutoStopControl: View {
                 option(clockTitle, selected: clockTitle != "Hora fija…", run: askClock)
             } label: {
                 HStack(spacing: 4) {
-                    Text(autoStop.label).font(.gl(.body).weight(.medium).monospacedDigit()).lineLimit(1).fixedSize()
+                    // En azul mientras hay un tiempo puesto.
+                    Image(systemName: "timer").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(autoStop.isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.fg.opacity(0.85)))
+                    Text(short && !autoStop.isOn ? "∞" : autoStop.label).font(.gl(.body).weight(.medium).monospacedDigit()).lineLimit(1).fixedSize()
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.5)
                 }
                 .contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Tiempo: \(autoStop.label)")
+            .accessibilityLabel("Apagado de la música continua: \(autoStop.label)")
             if showsExtend, autoStop.canExtend {
                 Button { autoStop.extend() } label: {
                     Text("+\(AutoStop.extensionMinutes)").font(.gl(.callout).weight(.medium)).padding(.horizontal, 6).frame(height: 24)
@@ -622,7 +626,7 @@ private struct AutoStopControl: View {
 
     private var help: String {
         switch autoStop.phase {
-        case .off: return "Apaga la música continua al cumplirse el tiempo: termina la canción que suena y la música para"
+        case .off: return "La música continua no tiene límite. Elige un tiempo y, al cumplirse, termina la canción que suena y la música para"
         case .waiting: return "El tiempo empieza a contar con la primera canción"
         case .running: return "Tiempo que queda. Al cumplirse, termina la canción que suena y la música para"
         case .finishing: return "Se cumplió el tiempo: la música para al terminar esta canción"

@@ -265,7 +265,12 @@ final class RecordingController: NSObject, NSMenuDelegate {
         shoot(base + "-aviso.png", after: 22)
     }
 
-    private func shoot(_ path: String, after delay: Double) {
+    func testResize(width: CGFloat) {
+        guard let window else { return }
+        window.setFrame(NSRect(x: window.frame.minX, y: window.frame.minY, width: width, height: window.frame.height), display: true)
+    }
+
+    func shoot(_ path: String, after delay: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let number = self?.window?.windowNumber else { return }
             Task {

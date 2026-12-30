@@ -1,7 +1,7 @@
 import Foundation
 
 /// Apagado de la música continua por tiempo. Al cumplirse, la canción que suena llega a su final, no entra otra
-/// y la música para. Recuerda el tiempo elegido, pero al abrir la app siempre empieza apagado.
+/// y la música para. Sin tiempo elegido no hay límite: así empieza siempre la app y así queda al cumplirse.
 ///
 /// Para engancharse al final (p. ej. la grabación de una sesión): `restart()` pone el conteo a cero, para que
 /// empiece con la primera canción, y `onFinished` avisa una sola vez, cuando la música ya paró.
@@ -16,7 +16,7 @@ final class AutoStop {
 
     enum Phase: Equatable {
         case off
-        /// Activado sin música: el conteo empieza con la primera canción.
+        /// Hay tiempo elegido, pero no música: el conteo empieza con la primera canción.
         case waiting
         case running(until: Date)
         /// Se cumplió el tiempo y está terminando la última canción.
@@ -26,10 +26,11 @@ final class AutoStop {
     static let presets = [30, 60, 120, 180]
     static let extensionMinutes = 15
     static let minutesRange = 1...(24 * 60)
-    private static let minutesKey = "autoStop.minutes"
-    private static let clockKey = "autoStop.clock"
+    /// Donde la versión con casilla guardaba el tiempo. Ya no se recuerda.
+    private static let oldKeys = ["autoStop.minutes", "autoStop.clock"]
 
-    private(set) var choice: Choice
+    /// Tiempo elegido; nil es ilimitado.
+    private(set) var choice: Choice?
     private(set) var phase: Phase = .off { didSet { updateTimer() } }
     /// Minutos que faltan, redondeados hacia arriba. Solo cambia cuando cambia lo que se muestra.
     private(set) var minutesLeft = 0
@@ -40,26 +41,19 @@ final class AutoStop {
     @ObservationIgnored var onExpire: () -> Bool = { false }
     /// Se alargó el tiempo con la última canción en marcha: la música sigue.
     @ObservationIgnored var onResume: () -> Void = {}
-    /// Se desactivó con la última canción en marcha: ya no hay que parar tras ella.
+    /// Se volvió a ilimitado con la última canción en marcha: ya no hay que parar tras ella.
     @ObservationIgnored var onCancelFinish: () -> Void = {}
-    /// La música paró por el tiempo. No se llama si el apagado se desactiva antes.
+    /// La música paró por el tiempo. No se llama si antes se vuelve a ilimitado.
     @ObservationIgnored var onFinished: (() -> Void)?
 
-    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private var timer: Timer?
 
     init(defaults: UserDefaults = .standard, calendar: Calendar = .current, now: @escaping () -> Date = Date.init) {
-        self.defaults = defaults
         self.calendar = calendar
         self.now = now
-        if let clock = defaults.object(forKey: Self.clockKey) as? Int, (0..<1440).contains(clock) {
-            choice = .clock(clock)
-        } else {
-            let saved = defaults.integer(forKey: Self.minutesKey)
-            choice = .minutes(Self.minutesRange.contains(saved) ? saved : 60)
-        }
+        Self.oldKeys.forEach(defaults.removeObject)
     }
 
     deinit { timer?.invalidate() }
@@ -74,25 +68,14 @@ final class AutoStop {
 
     // MARK: - Acciones del usuario
 
-    func setOn(_ on: Bool) {
-        guard on != isOn else { return }
-        if on { start() } else { cancel() }
-    }
-
-    /// Cambia el tiempo. Si ya estaba contando, vuelve a empezar desde ahora.
-    func choose(_ new: Choice) {
+    /// Elegir un tiempo lo activa y cuenta desde ahora; nil es ilimitado y lo desactiva.
+    func choose(_ new: Choice?) {
+        guard let new else { return cancel() }
+        let wasFinishing = phase == .finishing
         choice = new
-        switch new {
-        case .minutes(let minutes):
-            defaults.set(minutes, forKey: Self.minutesKey)
-            defaults.removeObject(forKey: Self.clockKey)
-        case .clock(let clock):
-            defaults.set(clock, forKey: Self.clockKey)
-        }
-        switch phase {
-        case .waiting, .running: start()
-        case .off, .finishing: break
-        }
+        start()
+        // La última canción ya no lo es: la música sigue.
+        if wasFinishing { onResume() }
     }
 
     func extend() {
@@ -129,6 +112,7 @@ final class AutoStop {
     /// Terminó la última canción.
     func lastSongEnded() {
         guard phase == .finishing else { return }
+        choice = nil
         phase = .off
         onFinished?()
     }
@@ -148,17 +132,19 @@ final class AutoStop {
 
     private func start() {
         switch choice {
+        case nil: phase = .off
         case .minutes(let minutes):
             phase = isSounding() ? .running(until: now().addingTimeInterval(TimeInterval(minutes * 60))) : .waiting
         case .clock(let clock):
             let time = DateComponents(hour: clock / 60, minute: clock % 60, second: 0)
-            guard let until = calendar.nextDate(after: now(), matching: time, matchingPolicy: .nextTime) else { return }
+            guard let until = calendar.nextDate(after: now(), matching: time, matchingPolicy: .nextTime) else { return cancel() }
             phase = .running(until: until)
         }
     }
 
     private func cancel() {
         let wasFinishing = phase == .finishing
+        choice = nil
         phase = .off
         if wasFinishing { onCancelFinish() }
     }
@@ -183,13 +169,16 @@ final class AutoStop {
 
     // MARK: - Textos
 
-    /// Lo que muestra el control: el tiempo elegido o, en marcha, el que queda.
+    static let unlimited = "Ilimitado"
+
+    /// Lo que muestra el control: «Ilimitado», el tiempo elegido o, en marcha, el que queda.
     var label: String {
         switch phase {
         case .running: return Self.describe(minutes: minutesLeft)
         case .finishing: return "Última"
         case .off, .waiting:
             switch choice {
+            case nil: return Self.unlimited
             case .minutes(let minutes): return Self.describe(minutes: minutes)
             case .clock(let clock): return Self.describe(clock: clock)
             }

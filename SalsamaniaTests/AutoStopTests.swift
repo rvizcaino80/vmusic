@@ -44,7 +44,7 @@ final class AutoStopTests: XCTestCase {
 
     func testCountsFromFirstSongAndEndsWithTheLast() {
         let stop = make()
-        stop.setOn(true)
+        stop.choose(.minutes(60))
         XCTAssertEqual(stop.phase, .waiting)
         clock += 3600
         sounding = true
@@ -66,7 +66,7 @@ final class AutoStopTests: XCTestCase {
     func testExpiresAtOnceWithoutMusic() {
         let stop = make()
         sounding = true
-        stop.setOn(true)
+        stop.choose(.minutes(60))
         sounding = false
         clock += 3600
         stop.tick()
@@ -77,7 +77,7 @@ final class AutoStopTests: XCTestCase {
     func testExtend() {
         let stop = make()
         sounding = true
-        stop.setOn(true)
+        stop.choose(.minutes(60))
         stop.extend()
         XCTAssertEqual(stop.label, "1 h 15")
         clock += 75 * 60
@@ -90,10 +90,10 @@ final class AutoStopTests: XCTestCase {
     func testTurningContinuousOffOrBackOnCancels() {
         let stop = make()
         sounding = true
-        stop.setOn(true)
+        stop.choose(.minutes(60))
         stop.continuousChanged(enabled: false)
         XCTAssertEqual(stop.phase, .off)
-        stop.setOn(true)
+        stop.choose(.minutes(60))
         clock += 3600
         stop.tick()
         stop.continuousChanged(enabled: true)
@@ -104,29 +104,72 @@ final class AutoStopTests: XCTestCase {
     func testRestartWaitsForMusicAgain() {
         let stop = make()
         sounding = true
-        stop.setOn(true)
+        stop.choose(.minutes(60))
         sounding = false
         stop.restart()
         XCTAssertEqual(stop.phase, .waiting)
     }
 
-    func testRemembersChoiceButStartsOff() {
+    func testUnlimitedByDefaultEvenWithOldSettings() {
+        for old in [["autoStop.minutes": 90], ["autoStop.minutes": 90, "autoStop.clock": 120]] {
+            old.forEach { defaults.set($1, forKey: $0) }
+            let stop = make()
+            sounding = true
+            stop.musicChanged()
+            stop.restart()
+            XCTAssertNil(stop.choice)
+            XCTAssertFalse(stop.isOn)
+            XCTAssertEqual(stop.label, "Ilimitado")
+            XCTAssertNil(defaults.object(forKey: "autoStop.minutes"))
+            XCTAssertNil(defaults.object(forKey: "autoStop.clock"))
+        }
+    }
+
+    func testChoosingStartsAtOnceAndIsNotRemembered() {
         let stop = make()
+        sounding = true
         stop.choose(.minutes(90))
-        stop.setOn(true)
-        XCTAssertEqual(make().choice, .minutes(90))
-        XCTAssertFalse(make().isOn)
-        stop.choose(.clock(120))
-        XCTAssertEqual(make().choice, .clock(120))
+        XCTAssertEqual(stop.label, "1 h 30")
+        XCTAssertTrue(stop.isOn)
+        XCTAssertNil(make().choice)
+        stop.choose(nil)
+        XCTAssertEqual(stop.label, "Ilimitado")
+        clock += 5400
+        stop.tick()
+        XCTAssertEqual(log, [])
+    }
+
+    func testUnlimitedAgainAfterFinishing() {
+        let stop = make()
+        sounding = true
         stop.choose(.minutes(30))
-        XCTAssertEqual(make().choice, .minutes(30))
+        clock += 1800
+        stop.tick()
+        XCTAssertEqual(stop.label, "Última")
+        stop.lastSongEnded()
+        XCTAssertNil(stop.choice)
+        XCTAssertEqual(stop.label, "Ilimitado")
+    }
+
+    func testChoosingDuringTheLastSong() {
+        let stop = make()
+        sounding = true
+        stop.choose(.minutes(30))
+        clock += 1800
+        stop.tick()
+        stop.choose(.minutes(60))
+        XCTAssertEqual(stop.label, "1 h")
+        XCTAssertEqual(log, ["expira", "sigue"])
+        clock += 3600
+        stop.tick()
+        stop.choose(nil)
+        XCTAssertEqual(stop.label, "Ilimitado")
+        XCTAssertEqual(log, ["expira", "sigue", "expira", "cancela"])
     }
 
     func testClockIsNextOccurrence() {
         let stop = make()
         stop.choose(.clock(2 * 60))
-        XCTAssertEqual(stop.label, "2:00 a. m.")
-        stop.setOn(true)
         XCTAssertEqual(stop.label, "6 h")
     }
 
