@@ -221,11 +221,11 @@ final class SessionTimelineTests: XCTestCase {
 
     func testChapterNamesAreClean() {
         var tracker = SessionTimeline.Tracker()
-        let track = SessionTimeline.Track(id: 1, title: "El <ratón>\n(live) [Official Video]", artists: "Cheo  Feliciano", file: "/a")
+        let track = SessionTimeline.Track(id: 1, title: "Tema <de>\nejemplo (live) [Official Video]", artists: "Orquesta  Inventada", file: "/a")
         for step in 0..<30 { tracker.observe(deck: 0, time: Double(step), track: track, position: Double(step), rate: 1, sounding: true) }
-        XCTAssertEqual(tracker.timeline.chapterText(tracker.timeline.chapters(end: 29)), "0:00 El ratón (live) - Cheo Feliciano\n")
-        XCTAssertEqual(Metadata.cleanTitle("Llorarás (Video Oficial)"), "Llorarás")
-        XCTAssertEqual(Metadata.cleanTitle("Calma (remix)"), "Calma (remix)")
+        XCTAssertEqual(tracker.timeline.chapterText(tracker.timeline.chapters(end: 29)), "0:00 Tema de ejemplo (live) - Orquesta Inventada\n")
+        XCTAssertEqual(Metadata.cleanTitle("Ejemplo (Video Oficial)"), "Ejemplo")
+        XCTAssertEqual(Metadata.cleanTitle("Ejemplo (remix)"), "Ejemplo (remix)")
     }
 
     // MARK: Letras
