@@ -366,6 +366,32 @@ final class Mixer {
 
     func restartCurrent() { soundingDeck?.restart() }
 
+    /// Deck que se queda al volver al comienzo: el que suena (en una mezcla, el que entra) o, si no suena nada, el que arrancaría
+    /// con Reproducir. `last` es el último que sonó.
+    static func deckToRewind(_ statuses: [Deck.Status], last: Int?) -> Int? {
+        statuses.firstIndex(of: .playing) ?? statuses.firstIndex(of: .fading)
+            ?? last.flatMap { statuses[$0].isLoadedIdle ? $0 : nil } ?? statuses.firstIndex { $0.isLoadedIdle }
+    }
+
+    /// Detiene la música y deja la canción en su comienzo, lista para arrancar con `play()`. No cuenta como otra reproducción.
+    /// En plena mezcla se queda la que entra; la que salía termina ahí.
+    func rewind() {
+        startWhenLoaded = false
+        let decks = audio.decks
+        guard let index = Self.deckToRewind(decks.map(\.status), last: isFirstPlay ? nil : decks.firstIndex { $0 === lastActive }) else { return }
+        let deck = decks[index]
+        for other in decks where other !== deck && other.status.isSounding { other.finishNow() }
+        continueAfterStop = false
+        deck.pause()
+        deck.setTempoSync(1)
+        deck.restart()
+        lastActive = deck
+        isFirstPlay = false
+        loadPlayers()
+        persist()
+        onNowPlayingChanged?()
+    }
+
     // MARK: - Cola
 
     func add(_ songs: [Song], mode: AddMode, ignoreMarks: Bool = false, auto: Bool = false) {

@@ -29,6 +29,19 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(frame.maxY, area.maxY)
     }
 
+    func testRecordingStartsWithTheRightDeck() {
+        // Sonando una; en plena mezcla, la que entra; solo la última bajando.
+        XCTAssertEqual(Mixer.deckToRewind([.ready, .playing], last: 0), 1)
+        XCTAssertEqual(Mixer.deckToRewind([.fading, .playing], last: 1), 1)
+        XCTAssertEqual(Mixer.deckToRewind([.playing, .fading], last: 0), 0)
+        XCTAssertEqual(Mixer.deckToRewind([.fading, .loading], last: 0), 0)
+        // En pausa o sin empezar: la misma que arrancaría con Reproducir.
+        XCTAssertEqual(Mixer.deckToRewind([.ready, .paused], last: 1), 1)
+        XCTAssertEqual(Mixer.deckToRewind([.ready, .ready], last: nil), 0)
+        XCTAssertEqual(Mixer.deckToRewind([.ready, .empty], last: 1), 0)
+        XCTAssertNil(Mixer.deckToRewind([.empty, .loading], last: 0))
+    }
+
     func testDefaultName() {
         let date = Date(timeIntervalSince1970: 1_798_752_600)
         XCTAssertEqual(RecordingLogic.defaultName(session: "", date: date, timeZone: utc), "Salsamanía 2026-12-31 21.30")

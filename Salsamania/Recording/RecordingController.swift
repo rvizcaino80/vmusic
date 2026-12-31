@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ScreenCaptureKit
 import SwiftUI
 
@@ -50,6 +51,7 @@ final class RecordingController: NSObject, NSMenuDelegate {
     /// Lo que va sonando, para los capítulos y las letras.
     @ObservationIgnored private var tracker: SessionTimeline.Tracker?
     @ObservationIgnored private var backedUp = 0
+    @ObservationIgnored private var keepsAutopause = false
 
     private static let folderKey = "recording.folder"
     /// Archivo a medio grabar: si sigue anotado al abrir la app, se cerró de golpe.
@@ -115,13 +117,12 @@ final class RecordingController: NSObject, NSMenuDelegate {
     private func ask(name: String? = nil) {
         guard let model, model.dialog == nil else { return }
         guard model.unsaved == nil else { return model.showToast("Guarda o descarta los cambios del panel antes de grabar", error: true) }
-        let sounding = model.mixer.isAnySounding
-        guard sounding || model.mixer.canPlay else {
+        guard model.mixer.isAnySounding || model.mixer.canPlay else {
             return model.showToast("Carga al menos una canción antes de grabar", error: true)
         }
         let free = Self.freeSpace(folder)
         let space = free.map { "Hay espacio para unas \(RecordingLogic.describe(space: $0))." } ?? ""
-        let music = sounding ? "La música sigue sonando." : "La música empieza sola al terminar la cuenta de 3."
+        let music = "La canción vuelve al comienzo y arranca sola al terminar la cuenta de 3."
         let place = NSString(string: folder.path).abbreviatingWithTildeInPath
         let initial = name ?? RecordingLogic.defaultName(session: model.sessionName, date: Date())
         model.dialog = AppDialog(title: "Grabar video", message: "\(music) Se guarda en \(place). \(space)", placeholder: "Nombre del video", initialText: initial, actions: [
@@ -173,6 +174,7 @@ final class RecordingController: NSObject, NSMenuDelegate {
         }
         phase = .preparing
         cancelled = false
+        keepsAutopause = false
         url = file
         // La grabación empieza con la ventana principal a la vista.
         model.panel = nil
@@ -180,6 +182,12 @@ final class RecordingController: NSObject, NSMenuDelegate {
         model.shareCard = nil
         model.tapTempoSongID = nil
         window.makeFirstResponder(nil)
+        #if DEBUG
+        // -testLevels YES: anota el nivel de lo que sale del motor desde que se confirma hasta que empieza el video.
+        if UserDefaults.standard.bool(forKey: "testLevels") { model.audio.startRecording { Self.logLevel($0, $1) } }
+        #endif
+        rewind(model)
+        AudioLog.write(String(format: "Grabación: confirmada en %.3f", CACurrentMediaTime()))
         Task { @MainActor in
             do {
                 try await prepare(window: window, file: file, model: model)
@@ -188,6 +196,17 @@ final class RecordingController: NSObject, NSMenuDelegate {
                 explain(error)
             }
         }
+    }
+
+    /// Silencio y la canción en su comienzo, para que el video empiece con ella.
+    private func rewind(_ model: AppModel) {
+        // La pausa automática se quitaría al arrancar: si la música estaba en marcha, sigue como el usuario la dejó.
+        keepsAutopause = keepsAutopause || (model.mixer.isAnySounding && model.mixer.autopause)
+        model.mixer.rewind()
+        model.audio.preview.stop()
+        model.audio.effects.stop()
+        // El apagado por tiempo vuelve a esperar a que suene la música.
+        model.autoStop.restart()
     }
 
     private struct Cancelled: Error {}
@@ -211,6 +230,11 @@ final class RecordingController: NSObject, NSMenuDelegate {
         try await Task.sleep(for: .milliseconds(400))
         if cancelled { throw Cancelled() }
 
+        // Por si algo volvió a sonar durante la cuenta.
+        if model.mixer.isAnySounding { rewind(model) }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "testLevels") { model.audio.stopRecording() }
+        #endif
         model.audio.startRecording { [weak recorder] in recorder?.audio($0, $1) }
         try recorder.begin(at: CACurrentMediaTime() + 0.2)
         UserDefaults.standard.set(file.path, forKey: Self.openKey)
@@ -225,12 +249,11 @@ final class RecordingController: NSObject, NSMenuDelegate {
         showStatusItem()
         startTimer()
         AudioLog.write("Grabación: empieza \(file.lastPathComponent) · ventana \(Int(content.width))×\(Int(content.height))")
-        // El apagado por tiempo cuenta desde que empieza el video.
-        model.autoStop.restart()
-        if !model.mixer.isAnySounding {
-            try? await Task.sleep(for: .milliseconds(700))
-            if phase == .recording, !model.mixer.isAnySounding { model.mixer.play() }
-        }
+        // El video empieza a los 0,2 s: primero se ve la canción en su comienzo y enseguida arranca, sin perder el primer golpe.
+        try? await Task.sleep(for: .milliseconds(400))
+        guard phase == .recording, !model.mixer.isAnySounding else { return }
+        model.mixer.play()
+        if keepsAutopause { model.mixer.autopause = true }
     }
 
     func cancelCountdown() { if phase == .preparing { cancelled = true } }
@@ -243,6 +266,8 @@ final class RecordingController: NSObject, NSMenuDelegate {
         countdown = nil
         await restoreWindow()
         phase = .idle
+        let deck = model?.mixer.activeDeck
+        AudioLog.write("Grabación: no empezó · deck \(deck?.name ?? "–") \(deck.map { "\($0.status)" } ?? "vacío") en \(String(format: "%.2f", deck?.position ?? 0)) s")
     }
 
     private func explain(_ error: Error) {
@@ -261,6 +286,12 @@ final class RecordingController: NSObject, NSMenuDelegate {
     }
 
     #if DEBUG
+    private static func logLevel(_ buffer: AVAudioPCMBuffer, _ when: AVAudioTime) {
+        guard let data = buffer.floatChannelData?[0] else { return }
+        let peak = (0..<Int(buffer.frameLength)).reduce(Float(0)) { max($0, abs(data[$1])) }
+        FileHandle.standardError.write(Data(String(format: "nivel %.3f %.5f\n", AVAudioTime.seconds(forHostTime: when.hostTime), peak).utf8))
+    }
+
     /// Fotos de la ventana entera para las pruebas: con el diálogo, en la cuenta y grabando.
     func testLook(_ base: String) {
         ask()

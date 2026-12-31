@@ -388,6 +388,13 @@ final class Deck {
         onFading?()
     }
 
+    /// Termina la canción aquí mismo, sin arrancar el otro deck.
+    func finishNow() {
+        guard let song else { return }
+        onFinished?(song)
+        unload(notify: false)
+    }
+
     /// Empieza ya el mismo crossfade que haría al llegar al final, con la duración configurada.
     func fadeNow() {
         guard status == .playing else { return }

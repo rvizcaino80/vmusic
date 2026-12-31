@@ -522,8 +522,17 @@ final class AppModel {
         // a los N minutos; sin ninguno, cuando se acabe la música. Al terminar anota el resultado y cierra la app.
         if args.bool(forKey: "testMute") { audio.isMuted = true }
         if args.bool(forKey: "testRestore") { _ = mixer.restoreSaved { [library] in library.song($0) } }
+        // -testBefore sonando|pausa|mezcla: cómo está la música al empezar a grabar.
+        let before = args.string(forKey: "testBefore")
+        if before != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [mixer] in mixer.play() }
+            if before == "pausa" { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [mixer] in mixer.pause() } }
+            // Con un efecto de ambiente sonando.
+            if args.bool(forKey: "testEffect") { DispatchQueue.main.asyncAfter(deadline: .now() + 11.6) { [audio] in audio.effects.trigger(index: 0) } }
+            if before == "mezcla" { DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [mixer] in mixer.mixNow() } }
+        }
         if let path = args.string(forKey: "testRecord") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (before == nil ? 4 : 12)) { [weak self] in
                 guard let self else { return }
                 let minutes = args.integer(forKey: "testAutoStop"), seconds = args.double(forKey: "testRecordSeconds")
                 if minutes > 0 { self.autoStop.choose(.minutes(minutes)) }

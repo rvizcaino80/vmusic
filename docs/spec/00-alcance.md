@@ -71,7 +71,7 @@ Panel «Letra» (⌘7) con la letra de la canción del deck activo, sincronizada
 
 ## Añadido el 2026-12-30: grabar la sesión en video
 
-- «Grabar video» en la barra de título y ⇧⌘R. Pide nombre y carpeta, lleva la ventana al mayor 16:9 que cabe, cuenta 3 segundos y graba. Al terminar, la ventana vuelve a su tamaño.
+- «Grabar video» en la barra de título y ⇧⌘R. Pide nombre y carpeta, lleva la ventana al mayor 16:9 que cabe, cuenta 3 segundos en silencio y graba. La canción vuelve a su comienzo al confirmar y arranca sola con el video, aunque estuviera sonando o en pausa; en plena mezcla se queda la que entra. Al terminar, la ventana vuelve a su tamaño.
 - Sale la ventana tal como se ve, sin la barra de título, el cursor ni nada de la grabación. MP4 de 1920 × 1080, 30 cuadros por segundo, H.264 y AAC.
 - El sonido se toma antes del volumen y del silencio de la app, y sin la pre-escucha.
 - Para a mano (botón, atajo o barra de menús), con el apagado por tiempo, cuando se acaba la música, si el Mac entra en reposo o si queda poco disco. Al parar a mano se recorta el final y el audio baja en los últimos 3 segundos.
