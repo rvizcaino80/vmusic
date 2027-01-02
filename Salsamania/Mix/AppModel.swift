@@ -189,6 +189,8 @@ final class AppModel {
     let streamPreview = StreamPreview()
     /// Lista que se está importando (nil si no hay ninguna abierta). Sigue viva con el panel cerrado.
     var listImport: ListImportSession?
+    /// Lista que se arma con IA a partir de un texto (Automatizaciones). Sigue con el panel cerrado.
+    let research = SongResearch()
     /// Cambio de las canciones de Apple Music por su versión de YouTube Music (Solución de problemas).
     let appleMusic = AppleMusicReplacer()
     /// Canción que la biblioteca debe seleccionar y dejar a la vista al abrirse (nil si no hay ninguna pendiente).

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Automatizaciones: funciones que arman o deciden cosas por el usuario.
-/// Tres grupos: Secuencias (antes «Sets»), Ambientes y Calendario. La música continua y Autosesión se manejan desde la ventana principal.
+/// Cuatro grupos: Secuencias (antes «Sets»), Ambientes, Calendario y Con IA. La música continua y Autosesión se manejan desde la ventana principal.
 struct AutomationsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var group = UserDefaults.standard.string(forKey: "automations.group") ?? "sets"
@@ -15,6 +15,8 @@ struct AutomationsPanel: View {
                     Button { group = "continuous" } label: { TabLabel("Ambientes", selected: group == "continuous") }
                     GroupDivider()
                     Button { group = "calendar" } label: { TabLabel("Calendario", selected: group == "calendar") }
+                    GroupDivider()
+                    Button { group = "research" } label: { TabLabel("Con IA", selected: group == "research") }
                 }
             }
             // Con la ventana estrecha, el título se encoge en vez de partirse en dos líneas.
@@ -23,6 +25,8 @@ struct AutomationsPanel: View {
                 ContinuousView(model: model)
             } else if group == "calendar" {
                 CalendarView(model: model)
+            } else if group == "research" {
+                ResearchView(model: model)
             } else {
                 SetBuilderView(model: model)
             }
