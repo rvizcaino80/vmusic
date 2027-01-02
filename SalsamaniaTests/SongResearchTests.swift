@@ -2,164 +2,171 @@ import XCTest
 @testable import Salsamania
 
 final class SongResearchTests: XCTestCase {
-    private func list(_ id: String, _ titles: [String]) -> UserPlaylists.List {
-        .init(id: id, title: "Lista \(id)", entries: titles.enumerated().map { .init(id: "\(id)\($0)", title: $1, uploader: "Canal", seconds: 200) })
+    private func list(_ name: String, _ titles: [String]) -> MusicSources.Source {
+        .init(kind: .deezer, title: name, url: "https://ejemplo.com/\(name)", tracks: titles.map { .init(title: $0, artist: "Artista") })
     }
 
-    private func merge(_ json: String, _ playlists: [UserPlaylists.List], visited: Set<String> = []) throws -> ResearchResult {
-        try SongResearch.merge(Data(json.utf8), request: "x", name: "Prueba", playlists: playlists, visited: visited, dollars: 0.1)
+    private func merge(_ json: String, _ sources: [MusicSources.Source]) throws -> ResearchResult {
+        try SongResearch.merge(Data(json.utf8), request: "x", name: "Prueba", entries: SongResearch.group(sources), sources: sources)
     }
 
     // MARK: - Coincidencias
 
+    func testGroupsWhatIsWrittenTheSame() {
+        let entries = SongResearch.group([list("P", ["Uno", "Dos", "dos (Video Oficial)"]), list("Q", ["DOS"])])
+        XCTAssertEqual(entries.map(\.title), ["Dos", "Uno"])
+        XCTAssertEqual(entries.map(\.sources), [[0, 1], [0]])
+        XCTAssertEqual(SongResearch.group([list("P", ["Uno", "Dos"]), list("Q", ["Dos"])], limit: 1).map(\.title), ["Dos"])
+    }
+
     /// Cuenta listas distintas, no apariciones, y ordena por cuántas fuentes la traen.
     func testCountsDistinctSourcesAndSortsByThem() throws {
+        // Entradas: 1 «Sola», 2 «Sola en vivo», 3 «Guacherna», 4 «La Guacherna».
         let result = try merge(#"""
         {"canciones":[
           {"titulo":"Sola","artistas":["A"],"entradas":[1,2],"paginas":[]},
-          {"titulo":"Repetida","artistas":["B"],"entradas":[3,4],"paginas":[]}]}
-        """#, [list("P", ["a", "a otra vez", "b"]), list("Q", ["b"])])
-        XCTAssertEqual(result.songs.map(\.title), ["Repetida", "Sola"])
+          {"titulo":"La Guacherna","artistas":["B"],"entradas":[3,4],"paginas":[]}]}
+        """#, [list("P", ["Sola", "Sola en vivo", "Guacherna"]), list("Q", ["La Guacherna"])])
+        XCTAssertEqual(result.songs.map(\.title), ["La Guacherna", "Sola"])
         XCTAssertEqual(result.songs.map(\.sources.count), [2, 1])
-        XCTAssertEqual(result.songs(inAtLeast: 2).map(\.title), ["Repetida"])
-        XCTAssertEqual(result.importList(inAtLeast: 2).songs, [.init(artists: ["B"], title: "Repetida", link: nil)])
+        XCTAssertEqual(result.importList(inAtLeast: 2).songs, [.init(artists: ["B"], title: "La Guacherna", link: nil)])
     }
 
-    /// Una página que Claude no visitó, o un número de entrada que no existe, no cuentan como fuente.
-    func testInventedSourcesDoNotCount() throws {
+    /// Un número equivocado o inventado, o una página que no nombra la canción, no cuentan como fuente.
+    func testWrongSourcesDoNotCount() throws {
+        let page = MusicSources.Source(kind: .page, title: "Wikipedia: Carnaval", url: "https://es.wikipedia.org/wiki/X", text: "Suena «Te olvidé» cada año.")
         let result = try merge(#"""
         {"canciones":[
-          {"titulo":"Real","artistas":["A"],"entradas":[1,99,0,-3],"paginas":["https://www.ejemplo.com/salsa/","https://inventada.com/x"]},
-          {"titulo":"Sin fuente","artistas":["B"],"entradas":[],"paginas":["https://inventada.com/x"]}]}
-        """#, [list("P", ["a"])], visited: ["http://ejemplo.com/salsa"])
-        XCTAssertEqual(result.songs.map(\.title), ["Real"])
-        XCTAssertEqual(result.songs[0].sources.map { result.sources[$0].title }, ["Lista P", "ejemplo.com"])
-        XCTAssertEqual(result.sources.map(\.isPlaylist), [true, false])
+          {"titulo":"Te olvidé","artistas":["A"],"entradas":[1,2,99,0,-3],"paginas":[1,7]},
+          {"titulo":"Cantinero","artistas":["A"],"entradas":[2],"paginas":[1]},
+          {"titulo":"Inventada","artistas":["B"],"entradas":[1],"paginas":[1]}]}
+        """#, [list("P", ["Te olvide"]), list("Q", ["Cantinero"]), page])
+        XCTAssertEqual(result.songs.map(\.title), ["Te olvidé", "Cantinero"])
+        XCTAssertEqual(result.songs[0].sources.map { result.sources[$0].title }, ["P", "Wikipedia: Carnaval"])
+        XCTAssertEqual(result.songs[1].sources.map { result.sources[$0].title }, ["Q"])
     }
 
-    func testSameSongTwiceIsJoinedAndUnusedSourcesDisappear() throws {
+    func testMentions() {
+        XCTAssertTrue(SongResearch.mentions("En Barranquilla me quedo", in: "Joe Arroyo - En Barranquilla Me Quedo (Video Oficial)"))
+        XCTAssertTrue(SongResearch.mentions("Joselito borrachón", in: "Joselito Borrachon"))
+        XCTAssertFalse(SongResearch.mentions("La Guacherna", in: "Cantinero - Joe Arroyo"))
+    }
+
+    func testSameSongTwiceIsJoinedAndEmptyAnswersFail() throws {
         let result = try merge(#"""
         {"canciones":[
-          {"titulo":"La Guacherna","artistas":["Milly Quezada"],"entradas":[1],"paginas":[]},
-          {"titulo":"La guacherna","artistas":["Milly Quezada"],"entradas":[3],"paginas":[]}]}
-        """#, [list("P", ["a"]), list("Q", ["b"]), list("R", ["c"])])
-        XCTAssertEqual(result.songs.count, 1)
-        XCTAssertEqual(result.songs[0].sources.map { result.sources[$0].title }, ["Lista P", "Lista R"])
-    }
-
-    func testWorksWithoutPlaylistsAndFailsWithoutSongs() throws {
-        let page = "https://radio.co/carnaval"
-        let result = try merge(#"{"canciones":[{"titulo":"T","artistas":["A"],"entradas":[1],"paginas":["https://radio.co/carnaval"]}]}"#, [], visited: [page])
-        XCTAssertEqual(result.sources.map(\.url), [page])
+          {"titulo":"Cantinero","artistas":["Joe Arroyo"],"entradas":[1],"paginas":[]},
+          {"titulo":"cantinero","artistas":["Joe Arroyo"],"entradas":[2],"paginas":[]}]}
+        """#, [list("P", ["Cantinero"]), list("Q", ["El cantinero"])])
+        XCTAssertEqual(result.songs.map(\.sources), [[0, 1]])
         XCTAssertThrowsError(try merge(#"{"canciones":[]}"#, []))
         XCTAssertThrowsError(try merge("no es json", []))
     }
 
-    /// Los números que ve Claude son los mismos con los que después se cuenta.
-    func testPromptNumbersEntriesAcrossLists() {
-        let prompt = SongResearch.mergePrompt(request: "carnaval", playlists: [list("P", ["uno", "dos"]), list("Q", ["tres"])])
-        XCTAssertTrue(prompt.contains("2. dos | Canal"))
-        XCTAssertTrue(prompt.contains("3. tres | Canal"))
+    /// Los números que ve el modelo son los mismos con los que después se cuenta.
+    func testPromptNumbers() {
+        let sources = [list("P", ["uno", "dos"]), list("Q", ["dos"]), .init(kind: .page, title: "Página", url: "u", text: "texto")]
+        let prompt = SongResearch.mergePrompt(request: "carnaval", entries: SongResearch.group(sources), sources: sources)
+        XCTAssertTrue(prompt.contains("1. dos | Artista | 2\n2. uno | Artista | 1"))
+        XCTAssertTrue(prompt.contains("P1. Página\ntexto"))
     }
 
-    // MARK: - Listas de YouTube
+    // MARK: - Fuentes
 
-    func testPlaylistSearch() {
-        XCTAssertEqual(UserPlaylists.interleave([["a", "b", "c"], ["a", "d"], []], limit: 3), ["a", "b", "d"])
-        let json = #"{"entries":[{"id":"PL1"},{"id":"RDmezcla"},{"title":"sin id"},{"id":"PL2"}]}"#
-        XCTAssertEqual(UserPlaylists.parseSearch(json: Data(json.utf8)), ["PL1", "PL2"])
+    func testSourceParsing() {
+        XCTAssertEqual(MusicSources.interleave([["a", "b", "c"], ["a", "d"], []], limit: 3), ["a", "b", "d"])
+        XCTAssertEqual(MusicSources.parseYouTubeSearch(json: Data(#"{"entries":[{"id":"PL1"},{"id":"RDmezcla"},{"title":"x"}]}"#.utf8)), ["PL1"])
+        XCTAssertEqual(MusicSources.parseDeezerSearch(json: Data(#"{"data":[{"id":1,"nb_tracks":50},{"id":2,"nb_tracks":1459},{"id":3,"nb_tracks":1}]}"#.utf8)), ["1"])
+        let deezer = MusicSources.parseDeezerList(json: Data(#"{"title":"Carnaval","tracks":{"data":[{"title":"Te olvidé","artist":{"name":"Peñaloza"}}]}}"#.utf8), id: "7")
+        XCTAssertEqual(deezer?.tracks, [.init(title: "Te olvidé", artist: "Peñaloza")])
+        XCTAssertNil(MusicSources.parseDeezerList(json: Data(#"{"error":{"code":4}}"#.utf8), id: "7"))
+    }
+
+    func testCopiedListsCountOnce() {
+        let original = list("P", ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(MusicSources.withoutCopies([original, list("Copia", ["a", "b", "c", "d", "e"]), list("Q", ["a", "x", "y", "z", "w"])]).map(\.title), ["P", "Q"])
     }
 
     // MARK: - Clave
 
     func testKeyIsPrivateToTheUser() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { ClaudeKey.remove(at: file) }
-        try ClaudeKey.save("  sk-prueba\n", to: file)
-        XCTAssertEqual(ClaudeKey.load(from: file), "sk-prueba")
+        defer { OpenRouterKey.remove(at: file) }
+        try OpenRouterKey.save("  sk-prueba\n", to: file)
+        XCTAssertEqual(OpenRouterKey.load(from: file), "sk-prueba")
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
-        ClaudeKey.remove(at: file)
-        XCTAssertNil(ClaudeKey.load(from: file))
+        OpenRouterKey.remove(at: file)
+        XCTAssertNil(OpenRouterKey.load(from: file))
     }
 
-    // MARK: - API (con respuestas simuladas, sin red)
+    // MARK: - OpenRouter (con respuestas simuladas, sin red)
 
-    private func api(_ responses: [(Int, String)]) -> ClaudeAPI {
+    /// Solo entran modelos gratis, capaces de una respuesta larga y con formato fijo.
+    func testOnlyFreeModelsAreChosen() {
+        func model(_ id: String, price: String = "0", output: Int = 64_000, created: Int = 1, parameters: String = #""structured_outputs""#) -> String {
+            #"{"id":"\#(id)","created":\#(created),"context_length":1000000,"pricing":{"prompt":"\#(price)","completion":"\#(price)"},"top_provider":{"max_completion_tokens":\#(output)},"supported_parameters":[\#(parameters)]}"#
+        }
+        let json = "{\"data\":[" + [model("nuevo/a:free", created: 9), model("z-ai/glm-5.3:free"), model("otro/b:free", created: 5),
+                                    model("caro/c", price: "0.000001"), model("raro/d:free", price: "0.000001", created: 99),
+                                    model("chico/e:free", output: 8192, created: 99), model("simple/f:free", created: 99, parameters: "")].joined(separator: ",") + "]}"
+        XCTAssertEqual(OpenRouterAPI.chooseModels(json: Data(json.utf8)), ["z-ai/glm-5.3:free", "nuevo/a:free", OpenRouterAPI.anyFree])
+        XCTAssertEqual(OpenRouterAPI.chooseModels(json: Data()), [OpenRouterAPI.anyFree])
+    }
+
+    private func ask(_ responses: [(Int, String)]) async throws -> Data {
         FakeServer.responses = responses
         FakeServer.bodies = []
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FakeServer.self]
-        return ClaudeAPI(key: "sk-prueba", session: URLSession(configuration: configuration), retryDelays: [0.01])
+        return try await OpenRouterAPI(key: "sk-prueba", session: URLSession(configuration: configuration), retryDelays: [0.01])
+            .ask(system: "s", prompt: "p", schema: [:], models: ["a:free"], effort: "low")
     }
 
-    private func events(_ items: [String]) -> String { items.map { "event: x\ndata: \($0)\n\n" }.joined() }
+    private func message(_ responses: [(Int, String)]) async -> String {
+        do { _ = try await ask(responses); return "sin error" } catch { return error.localizedDescription }
+    }
 
-    /// Una búsqueda pausada continúa devolviendo lo recibido, y el JSON es el último texto.
-    func testPausedSearchContinues() async throws {
-        let paused = events([
-            #"{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}"#,
-            #"{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"s1","name":"web_search","input":{}}}"#,
-            #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"carn"}}"#,
-            #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"aval\"}"}}"#,
-            #"{"type":"content_block_stop","index":0}"#,
-            #"{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"s1","content":[{"type":"web_search_result","url":"https://a.co/1","encrypted_content":"zzz"}]}}"#,
-            #"{"type":"content_block_stop","index":1}"#,
-            #"{"type":"message_delta","delta":{"stop_reason":"pause_turn","container":{"id":"c1"}},"usage":{"input_tokens":500,"output_tokens":20,"server_tool_use":{"web_search_requests":1}}}"#,
-            #"{"type":"message_stop"}"#,
-        ])
-        let final = events([
-            #"{"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":500,"output_tokens":1}}}"#,
-            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
-            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{\"ok\":"}}"#,
-            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"1}"}}"#,
-            #"{"type":"content_block_stop","index":0}"#,
-            #"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":30}}"#,
-            #"{"type":"message_stop"}"#,
-        ])
-        var searches: [String] = []
-        let answer = try await api([(200, paused), (200, final)])
-            .ask(system: "s", prompt: "p", schema: [:], web: true, effort: "medium") { searches.append($0) }
-        XCTAssertEqual(String(decoding: answer.json, as: UTF8.self), #"{"ok":1}"#)
-        XCTAssertEqual(searches, ["carnaval"])
-        XCTAssertEqual(answer.visited, ["https://a.co/1"])
-        XCTAssertEqual(answer.usage, .init(input: 510, cacheWrite: 0, cacheRead: 500, output: 50, searches: 1))
+    func testAnswerArrivesInPieces() async throws {
+        let stream = """
+        : OPENROUTER PROCESSING
 
-        let second = try XCTUnwrap(FakeServer.bodies.last)
-        XCTAssertEqual(second["container"] as? String, "c1")
-        let messages = try XCTUnwrap(second["messages"] as? [[String: Any]])
-        XCTAssertEqual(messages.map { $0["role"] as? String }, ["user", "assistant"])
-        let blocks = try XCTUnwrap(messages[1]["content"] as? [[String: Any]])
-        XCTAssertEqual((blocks[0]["input"] as? [String: Any])?["query"] as? String, "carnaval")
-        XCTAssertEqual((blocks[1]["content"] as? [[String: Any]])?.first?["encrypted_content"] as? String, "zzz")
+        data: {"choices":[{"delta":{"content":"```json\\n{\\"ok\\""},"finish_reason":null}]}
+
+        data: {"choices":[{"delta":{"content":":1}\\n```"},"finish_reason":"stop"}]}
+
+        data: {"choices":[{"delta":{"content":""},"finish_reason":"stop"}],"usage":{"cost":0}}
+
+        data: [DONE]
+
+
+        """
+        let answer = try await ask([(429, "{}"), (200, stream)])
+        XCTAssertEqual(String(decoding: answer, as: UTF8.self), #"{"ok":1}"#)
+        XCTAssertEqual(FakeServer.bodies.count, 2)
+        XCTAssertEqual(FakeServer.bodies.last?["models"] as? [String], ["a:free"])
     }
 
     func testErrorsAreClear() async {
-        func message(_ responses: [(Int, String)]) async -> String {
-            do {
-                _ = try await api(responses).ask(system: "s", prompt: "p", schema: [:], web: false, effort: "low")
-                return "sin error"
-            } catch { return error.localizedDescription }
-        }
-        let noCredit = await message([(400, #"{"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}"#)])
-        XCTAssertTrue(noCredit.contains("saldo"))
-        let badKey = await message([(401, #"{"error":{"type":"authentication_error","message":"invalid x-api-key"}}"#)])
+        let badKey = await message([(401, #"{"error":{"message":"No auth"}}"#)])
         XCTAssertTrue(badKey.contains("no es válida"))
-        // Saturado: reintenta una vez (aquí solo hay una espera configurada) y luego avisa.
-        let busy = await message([(529, "{}"), (529, "{}")])
-        XCTAssertTrue(busy.contains("saturado"))
-        XCTAssertEqual(FakeServer.bodies.count, 2)
-        let cut = await message([(200, events([#"{"type":"message_start","message":{}}"#]))])
+        let policy = await message([(404, #"{"error":{"message":"No endpoints found matching your data policy"}}"#)])
+        XCTAssertTrue(policy.contains("privacy"))
+        // El límite diario no se arregla esperando unos segundos: no se reintenta.
+        let daily = await message([(429, #"{"error":{"message":"Rate limit exceeded: free-models-per-day"}}"#)])
+        XCTAssertTrue(daily.contains("Mañana"))
+        XCTAssertEqual(FakeServer.bodies.count, 1)
+        let busy = await message([(503, "{}"), (503, "{}")])
+        XCTAssertTrue(busy.contains("saturados"))
+        let midway = await message([(200, "data: {\"error\":{\"code\":502,\"message\":\"x\"},\"choices\":[{\"delta\":{},\"finish_reason\":\"error\"}]}\n\n")])
+        XCTAssertTrue(midway.contains("saturados"))
+        let cut = await message([(200, "data: {\"choices\":[{\"delta\":{\"content\":\"{\"}}]}\n\n")])
         XCTAssertTrue(cut.contains("Se cortó"))
-        let refused = await message([(200, events([#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#, #"{"type":"message_stop"}"#]))])
-        XCTAssertTrue(refused.contains("no quiso"))
-    }
-
-    func testCost() {
-        XCTAssertEqual(ClaudeAPI.Usage(input: 100_000, cacheWrite: 0, cacheRead: 0, output: 10_000, searches: 5).dollars, 0.65, accuracy: 0.0001)
+        let long = await message([(200, "data: {\"choices\":[{\"delta\":{\"content\":\"{\"},\"finish_reason\":\"length\"}]}\n\n")])
+        XCTAssertTrue(long.contains("demasiado larga"))
     }
 }
 
-/// Responde en lugar de la API y guarda lo que se le envió.
+/// Responde en lugar de OpenRouter y guarda lo que se le envió.
 private final class FakeServer: URLProtocol {
     static var responses: [(Int, String)] = []
     static var bodies: [[String: Any]] = []

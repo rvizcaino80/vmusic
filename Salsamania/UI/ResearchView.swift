@@ -27,19 +27,19 @@ struct ResearchView: View {
 
     private var connect: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Conecta tu cuenta de Claude").font(.gl(.headline))
-            Text("Cada lista se cobra a tu cuenta de la API de Claude. La clave se queda en este Mac.")
+            Text("Conecta tu cuenta de OpenRouter").font(.gl(.headline))
+            Text("Es gratis: la app solo usa modelos sin costo. La clave se queda en este Mac.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 // Oculta mientras se pega, por si se está grabando la pantalla.
-                SecureField("Clave", text: $key, prompt: Text("sk-ant-…").foregroundStyle(Ink.gray(0.55)))
+                SecureField("Clave", text: $key, prompt: Text("sk-or-…").foregroundStyle(Ink.gray(0.55)))
                     .textFieldStyle(.plain).labelsHidden().foregroundStyle(Ink.gray(0.1))
                     .onSubmit(saveKey)
                     .modifier(InputBox())
                 Button(research.checkingKey ? "Comprobando…" : "Conectar", action: saveKey)
                     .buttonStyle(PanelButtonStyle(primary: true)).disabled(key.trimmed.isEmpty || research.checkingKey)
             }
-            Button("Crear una clave") { open("https://platform.claude.com/settings/keys") }
+            Button("Crear una clave") { open("https://openrouter.ai/settings/keys") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -68,9 +68,9 @@ struct ResearchView: View {
             } else {
                 Button("Armar lista", action: start).buttonStyle(PanelButtonStyle(primary: true)).disabled(text.trimmed.isEmpty)
             }
-            HelpIcon(text: "Busca listas de usuarios en YouTube y páginas web, y junta las canciones que se repiten. Tarda unos minutos; puedes cerrar el panel. A Claude solo se le envía lo que escribes y los títulos encontrados, nada de tu biblioteca.")
+            HelpIcon(text: "Busca listas de usuarios en YouTube y Deezer, y artículos de Wikipedia, y junta las canciones que se repiten. Puede tardar unos minutos; puedes cerrar el panel. Al modelo solo se le envía lo que escribes y lo que se encontró, nada de tu biblioteca.")
             Button { confirmDisconnect() } label: { Image(systemName: "key") }
-                .tip("Quitar la clave de Claude").accessibilityLabel("Quitar la clave de Claude")
+                .tip("Quitar la clave de OpenRouter").accessibilityLabel("Quitar la clave de OpenRouter")
         }
     }
 
@@ -95,7 +95,7 @@ struct ResearchView: View {
     }
 
     private func confirmDisconnect() {
-        model.confirm(title: "¿Quitar la clave de Claude?", message: "Se borra de este Mac. Para volver a usarla tendrás que pegarla otra vez.",
+        model.confirm(title: "¿Quitar la clave de OpenRouter?", message: "Se borra de este Mac. Para volver a usarla tendrás que pegarla otra vez.",
                       confirm: "Quitar", destructive: true) { research.disconnect() }
     }
 
@@ -134,7 +134,6 @@ struct ResearchView: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.gray(0.82), lineWidth: 1))
         HStack(spacing: 8) {
             Button(showSources ? "Ver canciones" : "Ver \(result.sources.count) fuentes") { showSources.toggle() }
-            Text(String(format: "Costó %.2f USD", locale: Locale(identifier: "es_CO"), result.dollars)).foregroundStyle(.secondary).monospacedDigit()
             Spacer()
             Button("Descartar") { research.clear() }
             Button("Continuar") { openList(result.importList(inAtLeast: needed)) }
@@ -162,7 +161,7 @@ struct ResearchView: View {
 
     private func sourceRow(_ source: ResearchResult.Source) -> some View {
         row {
-            Image(systemName: source.isPlaylist ? "music.note.list" : "globe").foregroundStyle(Ink.gray(0.5)).frame(width: 30)
+            Image(systemName: source.kind == .page ? "globe" : "music.note.list").foregroundStyle(Ink.gray(0.5)).frame(width: 30)
             Text(source.title).foregroundStyle(Ink.gray(0.12)).lineLimit(1)
             Spacer(minLength: 8)
             Button("Ver") { open(source.url) }
